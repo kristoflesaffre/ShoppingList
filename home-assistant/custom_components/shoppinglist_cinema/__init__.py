@@ -14,6 +14,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from .screen import CONTACT, ScreenGuard
+from .presence import PRESENCE_EVERY, PRESENCE_ROOMS, presence_payload, presence_record
 from .companion import Telemetry, parse_media_session, parse_probe_metadata
 from .control_dex import DEX_BASE64, DEX_SHA256
 from .sfeer_apk import APK_BASE64, APK_PACKAGE, APK_SHA256, APK_VERSION
@@ -51,7 +52,7 @@ CONTROL_DEX = '/data/local/tmp/shoppinglist-cinema-control-v2.dex'
 SEEK_BACK = {'seek-back:60': 60000, 'seek-back:120': 120000, 'seek-back:300': 300000}
 STREMIO = 'com.stremio.one'
 PLAYBACK_POLL = 2
-BRIDGE_VERSION = '1.36.0'
+BRIDGE_VERSION = '1.38.0'
 # «Sfeer op tv» + «Ook rond de tv» without the Mac (ambience.py): the Pi drives the Samsung's YouTube and opens the
 # projector app «ShoppingList Sfeer», which shows its built-in page and follows the TV's YouTube itself.
 AMBIENCE_ACTIONS = ('ambience-show', 'ambience-hide', 'tv-pause', 'tv-resume')
@@ -1157,9 +1158,46 @@ async def async_setup(hass, config):
     unsubscribe = async_track_state_change_event(hass, [CONTACT], on_contact)
     task = hass.async_create_background_task(worker(), 'ShoppingList cinema queue')
     watcher = hass.async_create_background_task(playback_watcher(), 'ShoppingList Stremio lights')
+
+    # Presence for the kitchen tablet (presence.py): one record per room on every change, plus a heartbeat.
+    rooms = {**PRESENCE_ROOMS, **(settings.get('presence') or {})}
+
+    async def publish_presence(room):
+        owner = settings.get('owner_id')
+        if not owner:
+            return
+        state = hass.states.get(rooms[room])
+        changed = getattr(state, 'last_changed', None)
+        payload = presence_payload(room, state, changed.timestamp() * 1000 if changed else None, time.time() * 1000)
+        try:
+            await update('cinemaPlayback', companion_id(presence_record(owner, room)), {'ownerId': owner, 'bridgeId': bridge, 'payload': payload})
+        except Exception as failure:
+            _LOGGER.debug('Presence %s not published: %r', room, failure)
+
+    @callback
+    def on_presence(event):
+        entity = event.data.get('entity_id')
+        old, new = event.data.get('old_state'), event.data.get('new_state')
+        if getattr(old, 'state', None) == getattr(new, 'state', None):
+            return
+        for room, sensor in rooms.items():
+            if sensor == entity:
+                hass.async_create_task(publish_presence(room))
+
+    async def presence_heartbeat():
+        while True:
+            for room in rooms:
+                await publish_presence(room)
+            await asyncio.sleep(PRESENCE_EVERY)
+
+    unsubscribe_presence = async_track_state_change_event(hass, list(rooms.values()), on_presence)
+    presence_task = hass.async_create_background_task(presence_heartbeat(), 'ShoppingList room presence')
+
     async def shutdown(_event):
         unsubscribe()
         unsubscribe_button()
+        unsubscribe_presence()
+        presence_task.cancel()
         # The LED strip loop is not needed while Home Assistant stops (it warned about delaying the shutdown).
         if light_task[0] and not light_task[0].done():
             light_task[0].cancel()

@@ -4,6 +4,7 @@ import * as React from "react";
 import { applyTheme, readThemePreference } from "@/lib/theme";
 import { keepScreenAwake } from "@/lib/screen-wake-lock";
 import { startWakeRefresh } from "@/lib/wake_refresh";
+import { useRoomPresenceScreen } from "@/lib/room_presence";
 
 /**
  * Always-on-scherm voor het tablet-dashboard (AMOLED): na `idleMs` zonder aanraking wordt het
@@ -19,8 +20,13 @@ import { startWakeRefresh } from "@/lib/wake_refresh";
  * Een tik eender waar zet het gewone dashboard terug; die eerste tik opent niets (behalve op `[data-aod-pass]`).
  * Met `?aod=1` in de adresbalk start het meteen (handig om te testen). Met `?aod=demo` start het meteen
  * én loopt alles versneld (pixelbaan elke 3 s, pixelrust elke 30 s), zodat je ziet dat het werkt.
+ *
+ * Met `room` (bv. «keuken») stuurt de aanwezigheidssensor van die ruimte het scherm (`room_presence.ts`):
+ * iemand aanwezig = gewoon dashboard (geen aanraaktimer), niemand = meteen always-on, na 8 uur niemand = zwart
+ * (`data-aod-black`; de wake lock blijft, zodat de tablet weer oplicht zodra iemand binnenkomt). Een tik werkt nog
+ * steeds en na 2 min zonder aanraking volgt opnieuw wat de sensor zegt. Zonder verse sensorgegevens: zoals hierboven.
  */
-export function useAlwaysOn(enabled: boolean, idleMs = 2 * 60_000): boolean {
+export function useAlwaysOn(enabled: boolean, idleMs = 2 * 60_000, room: string | null = null): boolean {
   const [active, setActive] = React.useState(false);
   const [wide, setWide] = React.useState(false);
 
@@ -33,6 +39,7 @@ export function useAlwaysOn(enabled: boolean, idleMs = 2 * 60_000): boolean {
     return () => mq.removeEventListener("change", update);
   }, []);
   const on = enabled && wide;
+  const screen = useRoomPresenceScreen(on ? room : null);
 
   // Safari kan de aanvraag bij het openen weigeren of de lock later zelf loslaten.
   // Herstel bij de eerste aanraking, na terugkeren en na een release van iPadOS.
@@ -57,6 +64,12 @@ export function useAlwaysOn(enabled: boolean, idleMs = 2 * 60_000): boolean {
       setActive(false);
       return;
     }
+    // Sensor: iemand aanwezig = helder en geen timer; niemand = meteen always-on (een tik maakt nog wakker).
+    if (screen === "bright") {
+      setActive(false);
+      return;
+    }
+    if (screen === "aod" || screen === "black") setActive(true);
     const forced = new URLSearchParams(window.location.search).get("aod");
     if (forced === "1" || forced === "demo") setActive(true);
     let timer = window.setTimeout(() => setActive(true), idleMs);
@@ -70,7 +83,16 @@ export function useAlwaysOn(enabled: boolean, idleMs = 2 * 60_000): boolean {
       window.clearTimeout(timer);
       events.forEach((ev) => window.removeEventListener(ev, reset));
     };
-  }, [on, idleMs]);
+  }, [on, idleMs, screen]);
+
+  // Zwart scherm na 8 uur niemand: de pixelrustlaag blijft volledig dicht (AMOLED-pixels uit).
+  const black = active && screen === "black";
+  React.useEffect(() => {
+    if (!black) return;
+    const root = document.documentElement;
+    root.dataset.aodBlack = "";
+    return () => { delete root.dataset.aodBlack; };
+  }, [black]);
 
   // Wakker worden: de eerste tik zet het dashboard terug en wordt niet doorgegeven (geen link openen).
   React.useEffect(() => {

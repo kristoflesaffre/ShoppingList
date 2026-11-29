@@ -899,4 +899,77 @@ class StopTimingTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(stops[0] - started, 0.45)
         self.assertFalse(guard.moving)
 
+
+class PresenceTests(unittest.IsolatedAsyncioTestCase):
+    def test_payload(self):
+        on = types.SimpleNamespace(state='on')
+        self.assertEqual(cinema.presence_payload('keuken', on, 1000.4, 2000.9), {'kind': 'presence', 'room': 'keuken', 'present': True, 'since': 1000, 'at': 2000})
+        self.assertFalse(cinema.presence_payload('keuken', types.SimpleNamespace(state='off'), 5, 6)['present'])
+        for state in (None, types.SimpleNamespace(state='unavailable'), types.SimpleNamespace(state='unknown')):
+            payload = cinema.presence_payload('keuken', state, 5, 6)
+            self.assertIsNone(payload['present'])
+            self.assertIsNone(payload['since'])
+
+    def test_payload_never_parses_as_playback(self):
+        # The app's parsePlayback needs a sessionId, mediaType and streamFingerprint: a presence row has none.
+        payload = cinema.presence_payload('keuken', types.SimpleNamespace(state='on'), 1, 2)
+        self.assertFalse({'sessionId', 'mediaType', 'streamFingerprint', 'state'} & set(payload))
+
+    async def test_change_and_heartbeat_publish_one_row_per_room(self):
+        writes, created = [], []
+        class Response:
+            status = 200
+            async def __aenter__(self): return self
+            async def __aexit__(self, *_args): pass
+            async def json(self): return {}
+        class Session:
+            def post(self, url, **kwargs):
+                writes.extend(kwargs['json']['steps'])
+                return Response()
+        changed = datetime.datetime(2026, 11, 29, 12, 0, tzinfo=datetime.timezone.utc)
+        sensor = {'state': 'off'}
+        def get_state(entity):
+            if entity == cinema.PRESENCE_ROOMS['keuken']: return types.SimpleNamespace(state=sensor['state'], last_changed=changed)
+            return None
+        background = []
+        hass = types.SimpleNamespace(session=Session(), states=types.SimpleNamespace(get=get_state), services=types.SimpleNamespace(async_call=AsyncMock(), async_register=lambda *_: None), bus=types.SimpleNamespace(async_listen_once=lambda *_: None, async_listen=lambda *_: lambda: None))
+        hass.async_create_background_task = lambda coroutine, name: background.append((name, coroutine)) or types.SimpleNamespace(cancel=lambda: None)
+        hass.async_create_task = lambda coroutine: created.append(coroutine)
+        contact_listeners.clear()
+        await cinema.async_setup(hass, {'shoppinglist_cinema': {'token': 'scoped', 'bridge_id': 'bridge', 'projector_host': '192.168.1.1', 'cinema_scene': 'scene.cinema', 'owner_id': 'owner'}})
+        heartbeat = next(c for n, c in background if 'presence' in n)
+        for n, c in background:
+            if c is not heartbeat: c.close()
+        with patch.object(cinema.asyncio, 'sleep', AsyncMock(side_effect=asyncio.CancelledError)):
+            with self.assertRaises(asyncio.CancelledError): await heartbeat
+        self.assertEqual(len(writes), 1)
+        op, namespace, record, fields = writes[0]
+        self.assertEqual((op, namespace, record), ('update', 'cinemaPlayback', cinema.companion_id('owner:presence:keuken')))
+        self.assertNotEqual(record, 'bridge')
+        self.assertEqual(fields['ownerId'], 'owner')
+        self.assertEqual(fields['payload']['present'], False)
+        self.assertEqual(fields['payload']['since'], int(changed.timestamp() * 1000))
+        entities, listener = next((e, l) for e, l in contact_listeners if cinema.PRESENCE_ROOMS['keuken'] in e)
+        # An attribute-only update is not a change; a real one publishes at once.
+        listener(types.SimpleNamespace(data={'entity_id': entities[0], 'old_state': types.SimpleNamespace(state='off'), 'new_state': types.SimpleNamespace(state='off')}))
+        self.assertEqual(created, [])
+        sensor['state'] = 'on'
+        listener(types.SimpleNamespace(data={'entity_id': entities[0], 'old_state': types.SimpleNamespace(state='off'), 'new_state': types.SimpleNamespace(state='on')}))
+        self.assertEqual(len(created), 1)
+        await created[0]
+        self.assertTrue(writes[-1][3]['payload']['present'])
+
+    async def test_no_owner_writes_nothing(self):
+        posted = []
+        hass = types.SimpleNamespace(session=types.SimpleNamespace(post=lambda *a, **k: posted.append(a)), states=types.SimpleNamespace(get=lambda _: None), services=types.SimpleNamespace(async_call=AsyncMock(), async_register=lambda *_: None), bus=types.SimpleNamespace(async_listen_once=lambda *_: None, async_listen=lambda *_: lambda: None))
+        background = []
+        hass.async_create_background_task = lambda coroutine, name: background.append((name, coroutine)) or types.SimpleNamespace(cancel=lambda: None)
+        await cinema.async_setup(hass, {'shoppinglist_cinema': {'token': 'scoped', 'bridge_id': 'bridge', 'projector_host': '192.168.1.1', 'cinema_scene': 'scene.cinema'}})
+        heartbeat = next(c for n, c in background if 'presence' in n)
+        for n, c in background:
+            if c is not heartbeat: c.close()
+        with patch.object(cinema.asyncio, 'sleep', AsyncMock(side_effect=asyncio.CancelledError)):
+            with self.assertRaises(asyncio.CancelledError): await heartbeat
+        self.assertEqual(posted, [])
+
 if __name__ == '__main__': unittest.main()

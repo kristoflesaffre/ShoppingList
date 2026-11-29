@@ -17,3 +17,7 @@ Apple ondersteunt wake locks in geïnstalleerde Home Screen Web Apps vanaf iPadO
 ## Controle (11 november 2026)
 
 Regressietests in `src/lib/screen-wake-lock.test.ts` dekken weigering bij starten plus herstel bij touch, systeem-release terwijl de app zichtbaar blijft, overlappende events, achtergrond/terugkeer met Safari-vertraging, cleanup tijdens een nog lopende aanvraag, blijvende weigering en een ontbrekende API. De volledige lokale suite (921 tests), TypeScript-controle en een productiebuild uit een geïsoleerde checkout met alleen deze wijzigingen slagen. Geen fysieke iPad getest.
+
+## Aanwezigheidssensor (keukentablet, 29 november 2026)
+
+`useAlwaysOn(enabled, idleMs, room)`: met een ruimte stuurt de SONOFF-sensor van die ruimte het scherm via de Pi (bridge ≥ 1.38.0, `src/lib/room_presence.ts`). Iemand aanwezig = gewoon dashboard zonder aanraaktimer; niemand = meteen always-on; 8 uur niemand = zwart (`html[data-aod-black]`, de pixelrustlaag blijft dicht, de wake lock blijft zodat het scherm weer oplicht). Een tik maakt nog altijd wakker; na 2 minuten volgt weer wat de sensor zegt. Geen verse gegevens (geen record, sensor onbereikbaar, 15 min geen hartslag) = de gewone timer. Enkel de Kalender-pagina geeft «keuken» mee: daar staat de keukentablet altijd op.

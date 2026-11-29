@@ -1,5 +1,19 @@
 # Home Assistant on the Raspberry Pi
 
+## Aanwezigheid keuken → keukentablet, bridge 1.38.0 (2026-11-29)
+
+Third SONOFF SNZB-06P24, paired with ZHA on 29/11 as «Aanwezigheid keuken» (area Kitchen):
+`binary_sensor.sonoff_snzb_06p24_3`, `sensor.sonoff_snzb_06p24_illuminance_3`, occupied-to-unoccupied delay 60 s.
+No HA automation: the bridge (`presence.py`) writes one record per room in `cinemaPlayback`
+(id `companion_id("{owner}:presence:keuken")`, payload `{kind: "presence", room, present, since, at}`) on every
+state change and every 5 min as a heartbeat. `parsePlayback` ignores it; no schema change. Rooms can be overridden
+with a `presence:` map in `shoppinglist-cinema.yaml`. The tablet on the Kalender tab (`useAlwaysOn(…, "keuken")`,
+`src/lib/room_presence.ts`): someone there = bright, nobody = always-on right away, nobody for 8 h = black
+(`data-aod-black`, wake lock kept so it lights up again). No record, sensor unavailable or no heartbeat for 15 min =
+the old 2-minute touch timer. After an HA restart `last_changed` restarts, so the 8 h count starts over.
+Installer: `outputs/cinema-bridge-1.38.0-install.txt` (expects 1.37.0 on the Pi, backs up `__init__.py` and
+`manifest.json`).
+
 ## Stroom van het scherm als vangnet, bridge 1.37.0 (2026-11-28)
 
 The screen's mains now run through a SONOFF S60ZBTPF plug, paired with ZHA on 28/11: `switch.sonoff_s60zbtpf`,

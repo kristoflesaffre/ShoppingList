@@ -569,7 +569,9 @@ export default function KalenderPage() {
     return () => mq.removeEventListener("change", update);
   }, []);
   // Always-on: na 2 minuten zonder aanraking dezelfde pagina, donker en gedimd (thema en dimmen via `data-aod`).
-  const alwaysOn = useAlwaysOn(tabletDevice);
+  // De keukentablet staat altijd op deze pagina: de aanwezigheidssensor in de keuken stuurt hem (helder · always-on ·
+  // na 8 uur niemand zwart); zonder verse sensorgegevens geldt de aanraaktimer.
+  const alwaysOn = useAlwaysOn(tabletDevice, undefined, "keuken");
 
   const { isLoading: dataLoading, data, loaders } = useCalendarLists(ownerId);
   const [editing, setEditing] = React.useState(false);

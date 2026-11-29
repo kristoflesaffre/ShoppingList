@@ -344,6 +344,11 @@ html[data-aod]::after {
   pointer-events: none;
   animation: aod-rest 3600s linear infinite;
 }
+/* Zwart scherm (aanwezigheidssensor: 8 uur niemand in de ruimte): dezelfde laag, blijvend dicht. */
+html[data-aod][data-aod-black]::after {
+  opacity: 1;
+  animation: none;
+}
 @keyframes aod-rest {
   0%, 99.9% { opacity: 0; }
   99.95% { opacity: 1; }
