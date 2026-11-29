@@ -15,6 +15,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from .screen import CONTACT, ScreenGuard
 from .presence import PRESENCE_EVERY, PRESENCE_ROOMS, presence_payload, presence_record
+from .commute import COMMUTE_EVENT, commute_payload, commute_record
 from .companion import Telemetry, parse_media_session, parse_probe_metadata
 from .control_dex import DEX_BASE64, DEX_SHA256
 from .sfeer_apk import APK_BASE64, APK_PACKAGE, APK_SHA256, APK_VERSION
@@ -1193,10 +1194,29 @@ async def async_setup(hass, config):
     unsubscribe_presence = async_track_state_change_event(hass, list(rooms.values()), on_presence)
     presence_task = hass.async_create_background_task(presence_heartbeat(), 'ShoppingList room presence')
 
+    # On the way home (commute.py): Home Assistant automations fire shoppinglist_commute, the app shows it.
+    async def publish_commute(data):
+        owner = settings.get('owner_id')
+        payload = commute_payload(data, time.time() * 1000)
+        if not owner or not payload:
+            _LOGGER.warning('Commute event ignored: %r', data)
+            return
+        try:
+            await update('cinemaPlayback', companion_id(commute_record(owner, payload['person'])), {'ownerId': owner, 'bridgeId': bridge, 'payload': payload})
+        except Exception as failure:
+            _LOGGER.warning('Commute %s not published: %r', payload['person'], failure)
+
+    @callback
+    def on_commute(event):
+        hass.async_create_task(publish_commute(dict(event.data)))
+
+    unsubscribe_commute = hass.bus.async_listen(COMMUTE_EVENT, on_commute)
+
     async def shutdown(_event):
         unsubscribe()
         unsubscribe_button()
         unsubscribe_presence()
+        unsubscribe_commute()
         presence_task.cancel()
         # The LED strip loop is not needed while Home Assistant stops (it warned about delaying the shutdown).
         if light_task[0] and not light_task[0].done():

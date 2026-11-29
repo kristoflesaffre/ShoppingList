@@ -972,4 +972,44 @@ class PresenceTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError): await heartbeat
         self.assertEqual(posted, [])
 
+class CommuteTests(unittest.IsolatedAsyncioTestCase):
+    def test_payload(self):
+        p = cinema.commute_payload({'person': 'Kristof', 'state': 'onderweg', 'from': 'KBC Leuven', 'departed_at': 1795000000.5, 'eta': 1795002400, 'minutes': 39.6}, 1795000001234)
+        self.assertEqual(p, {'kind': 'commute', 'person': 'kristof', 'state': 'onderweg', 'from': 'KBC Leuven', 'departedAt': 1795000000500, 'eta': 1795002400000, 'minutes': 40, 'at': 1795000001234})
+        self.assertEqual(cinema.commute_payload({'person': 'kristof', 'state': 'thuis'}, 5)['eta'], None)
+        for bad in (None, {}, {'person': 'kristof', 'state': 'weg'}, {'person': 'x y', 'state': 'thuis'}, {'state': 'thuis'}):
+            self.assertIsNone(cinema.commute_payload(bad, 5))
+        self.assertIsNone(cinema.commute_payload({'person': 'kristof', 'state': 'onderweg', 'minutes': 9999, 'eta': 'nope'}, 5)['minutes'])
+
+    def test_payload_never_parses_as_playback(self):
+        payload = cinema.commute_payload({'person': 'kristof', 'state': 'onderweg'}, 1)
+        self.assertFalse({'sessionId', 'mediaType', 'streamFingerprint'} & set(payload))
+
+    async def test_event_writes_one_row_per_person(self):
+        writes, created, listeners = [], [], {}
+        class Response:
+            status = 200
+            async def __aenter__(self): return self
+            async def __aexit__(self, *_args): pass
+            async def json(self): return {}
+        class Session:
+            def post(self, url, **kwargs):
+                writes.extend(kwargs['json']['steps'])
+                return Response()
+        hass = types.SimpleNamespace(session=Session(), states=types.SimpleNamespace(get=lambda _: None), services=types.SimpleNamespace(async_call=AsyncMock(), async_register=lambda *_: None), bus=types.SimpleNamespace(async_listen_once=lambda *_: None, async_listen=lambda name, fn: listeners.setdefault(name, fn) and (lambda: None)))
+        background = []
+        hass.async_create_background_task = lambda coroutine, name: background.append((name, coroutine)) or types.SimpleNamespace(cancel=lambda: None)
+        hass.async_create_task = lambda coroutine: created.append(coroutine)
+        await cinema.async_setup(hass, {'shoppinglist_cinema': {'token': 'scoped', 'bridge_id': 'bridge', 'projector_host': '192.168.1.1', 'cinema_scene': 'scene.cinema', 'owner_id': 'owner'}})
+        for _n, c in background: c.close()
+        listener = listeners[cinema.COMMUTE_EVENT]
+        self.assertTrue(getattr(listener, 'is_hass_callback', False))
+        listener(types.SimpleNamespace(data={'person': 'kristof', 'state': 'onderweg', 'eta': 1795002400, 'minutes': 40}))
+        listener(types.SimpleNamespace(data={'person': 'kristof', 'state': 'nonsense'}))
+        for c in created: await c
+        self.assertEqual(len(writes), 1)
+        op, namespace, record, fields = writes[0]
+        self.assertEqual((op, namespace, record), ('update', 'cinemaPlayback', cinema.companion_id('owner:commute:kristof')))
+        self.assertEqual((fields['ownerId'], fields['bridgeId'], fields['payload']['state']), ('owner', 'bridge', 'onderweg'))
+
 if __name__ == '__main__': unittest.main()

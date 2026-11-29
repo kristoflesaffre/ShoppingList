@@ -1,5 +1,24 @@
 # Home Assistant on the Raspberry Pi
 
+## Onderweg naar huis → dashboard, agenda en Chloé, bridge 1.39.0 (2026-11-29)
+
+Kristof leaves the zone «KBC Leuven» (`zone.kbc_leuven`, 200 m) on a working day → automation «Kristof onderweg
+naar huis» (`automation.kristof_onderweg_naar_huis`, mode restart): `input_boolean.kristof_onderweg_naar_huis` on, Waze
+(`sensor.waze_kristof_naar_huis`, integration «Kristof naar huis»: origin `person.kristof`, destination `zone.home`,
+region eu, no key) is refreshed, push to Chloé (`notify.mobile_app_iphone_14_pro_chloe`) «Vertrokken in Leuven · thuis
+rond 18:25», and the event `shoppinglist_commute` (`person`, `state` onderweg/thuis/uit, `from`, `departed_at`, `eta`,
+`minutes`, seconds). Every 5 min the drive is recalculated and the event sent again; Chloé gets an update when the
+arrival shifts by ≥ 10 min. «Kristof thuis na Leuven» (`automation.kristof_thuis_na_leuven`): `person.kristof` → home
+with the boolean on = boolean off, event `thuis`, push «Kristof is thuis». After 3 h without arriving: event `uit`.
+The bridge (`commute.py`) writes one record per person in `cinemaPlayback` (id `companion_id("{owner}:commute:kristof")`,
+payload `{kind: "commute", person, state, from, departedAt, eta, minutes, at}`, ms); no location, no schema change.
+Permissions: `scripts/allow-bridge-commute.mjs --apply` (29/11) adds the same narrow exception as presence, for that one
+record. The app (`src/lib/commute.ts`, `src/components/commute_card.tsx`): `CommuteBanner` on the home page (phone) and
+on the tablet dashboard (top of the right column), `CommuteLaneTile` in the agenda row right after today's food tile;
+profile photo of the owner with a car badge, «thuis rond 18:25», a road with the car moving along. Shown while on the way
+(until 45 min after the eta, max 3 h) and 20 min after arriving. Only the owner's account reads it (Chloé gets the push).
+Installer: `outputs/cinema-bridge-1.39.0-install.txt` (expects 1.38.0, backs up `__init__.py` and `manifest.json`).
+
 ## Aanwezigheid keuken → keukentablet, bridge 1.38.0 (2026-11-29)
 
 Third SONOFF SNZB-06P24, paired with ZHA on 29/11 as «Aanwezigheid keuken» (area Kitchen):

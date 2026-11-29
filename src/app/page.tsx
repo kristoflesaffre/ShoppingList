@@ -78,6 +78,7 @@ import { useLandscapeLock } from "@/lib/use_landscape_lock";
 import { useAppUpdate } from "@/lib/use_app_update";
 import { useLiveSyncWatchdog } from "@/lib/use_live_sync_watchdog";
 import { XrayDashboardOverlay, XrayHomeBanner } from "@/components/films/xray";
+import { CommuteBanner } from "@/components/commute_card";
 import { SegmentedControl } from "@/components/ui/segmented_control";
 import { HomeOnboardingEmptyCard } from "@/components/home_onboarding_empty_card";
 import { HomeTodoSection } from "@/components/home_todo_section";
@@ -3217,6 +3218,8 @@ export default function Home() {
           >
             {/* Tijdens het afspelen op de projector: banner naar X-Ray (canvas «X-Ray · A2 · gsm»). */}
             <XrayHomeBanner className="-mb-2" />
+            {/* Onderweg naar huis (Home Assistant → Pi): «Kristof is thuis rond 18:25». */}
+            <CommuteBanner className="-mb-2" />
             {homeSectionConfig.order
               .filter((sectionId) => !homeSectionConfig.hidden.includes(sectionId))
               .map((sectionId, index) => {

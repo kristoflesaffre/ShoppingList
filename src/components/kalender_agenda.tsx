@@ -13,6 +13,7 @@ import { agendaDisplayTitle, dedupeBirthdays } from "@/lib/agenda_birthdays";
 import { dropAllDayDuplicates, mergeAllDayDuplicates } from "@/lib/agenda_duplicates";
 import { RouteButton } from "@/components/home_agenda_section";
 import { KalenderTodoBoard } from "@/components/home_todo_section";
+import { CommuteLaneTile } from "@/components/commute_card";
 
 /**
  * Kalender › Agenda (canvas «KC · eten linksboven, afspraak tikken»): linksboven enkel het eten van vandaag
@@ -756,8 +757,10 @@ export function KalenderAgenda({ onTint, food, idle = false }: { onTint: (c: Rgb
   }
 
   const foodTile = (
-    <div key="food" data-lane-anchor="true" className="flex flex-none snap-start">
+    <div key="food" data-lane-anchor="true" className="flex flex-none snap-start gap-3 lg:gap-4">
       {food.tile({ selected: showFood, onSelect: () => choose({ kind: "food" }) })}
+      {/* Onderweg naar huis: vandaag, meteen na het eten (thuis rond 18:25). */}
+      <CommuteLaneTile />
     </div>
   );
   return shell(

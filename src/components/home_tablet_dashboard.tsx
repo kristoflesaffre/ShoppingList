@@ -18,6 +18,7 @@ import { AmbienceTileOr } from "@/components/dashboard_ambience";
 import { CalendarLoosePlate } from "@/components/calendar_day_visuals";
 import { useWakeRefresh } from "@/hooks/use_wake_refresh";
 import "@/app/aod-toned.css";
+import { CommuteBanner } from "@/components/commute_card";
 
 /**
  * Tablet-dashboard (canvas «Dashboard tablet · B iteratie»), gemaakt voor een Galaxy Tab liggend
@@ -715,6 +716,7 @@ export function HomeTabletDashboard({
       <div className="flex min-w-0 flex-1 flex-col gap-3.5">
         {/* Post-its met open taken bovenaan, net zo hoog als ze nodig hebben; de agenda vult de rest, en zonder
             open taken de volle hoogte. Ook 's ochtends lopen morgen en de volgende dagen door in de agenda. */}
+        <CommuteBanner className="shrink-0" />
         <DashboardTodoPanel height={topRowHeight} />
         <AgendaColumn />
       </div>
