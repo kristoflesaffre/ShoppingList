@@ -212,6 +212,13 @@
   --cinema-mint: #8fd3c1;
   /* «Nieuw seizoen»: groen NIEUW-label op een beeld, in beide thema's gelijk. */
   --badge-new: #1f9d55;
+  /* «Onderweg naar huis» (canvas «Onderweg naar huis» A · Blauw signaal): vol blauw met geel accent, thuis = groen, in beide thema's gelijk. */
+  --commute-from: #5b61ff;
+  --commute-mid: #4f55f1;
+  --commute-to: #2e3196;
+  --commute-accent: #ffc53d;
+  --commute-home-from: #3fae63;
+  --commute-home-to: #2a7a44;
 }
 
 /*
