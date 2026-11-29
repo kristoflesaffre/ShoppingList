@@ -13,6 +13,14 @@ with a `presence:` map in `shoppinglist-cinema.yaml`. The tablet on the Kalender
 the old 2-minute touch timer. After an HA restart `last_changed` restarts, so the 8 h count starts over.
 Installer: `outputs/cinema-bridge-1.38.0-install.txt` (expects 1.37.0 on the Pi, backs up `__init__.py` and
 `manifest.json`).
+Installed 29/11 ±12:59 (HA reports 1.38.0). The first write was refused (`queue-request-failed`): the Pi's scoped
+account may only write its own playback row. Permissions (29/11, with the owner's OK): `scripts/allow-bridge-presence.mjs
+--apply` adds one exception to `cinemaPlayback` create/update: exactly the presence record (fixed id, bridgeId and
+ownerId, `payload.kind == "presence"`), no delete, view unchanged (owner only). It reads the ids from the existing
+playback rule, because `.cache/` did not move along to `Projecten/`. Right after: `{"present":true,…}` from the Pi
+within seconds. 28/11 21:21:52 the screen power fallback cut for the first time: last plug reading 0.5 A at 21:21:49,
+no newer reading within 3.5 s; after the restore 0.04 A (motor stayed still). Whether the screen really overshot is
+not known.
 
 ## Stroom van het scherm als vangnet, bridge 1.37.0 (2026-11-28)
 
