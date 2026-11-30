@@ -72,6 +72,7 @@ import {
   type DashboardMeal,
   type DashboardShopping,
 } from "@/components/home_tablet_dashboard";
+import { DoorbellOverlay } from "@/components/doorbell_overlay";
 import { HomeAgendaSection } from "@/components/home_agenda_section";
 import { useAlwaysOn } from "@/lib/use_always_on";
 import { useLandscapeLock } from "@/lib/use_landscape_lock";
@@ -3319,6 +3320,7 @@ export default function Home() {
                   nextShopping={dashboardNextShopping}
                   active={tabletHomeView === "dashboard"}
                 />
+                <DoorbellOverlay enabled={tabletHomeView === "dashboard"} />
               </div>
             ) : null}
           </div>

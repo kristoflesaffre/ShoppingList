@@ -1012,4 +1012,94 @@ class CommuteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((op, namespace, record), ('update', 'cinemaPlayback', cinema.companion_id('owner:commute:kristof')))
         self.assertEqual((fields['ownerId'], fields['bridgeId'], fields['payload']['state']), ('owner', 'bridge', 'onderweg'))
 
+class DoorbellTests(unittest.IsolatedAsyncioTestCase):
+    def test_ring_detection(self):
+        st = lambda state, kind='ring': types.SimpleNamespace(state=state, attributes={'event_type': kind})
+        self.assertTrue(cinema.is_ring(st('2026-11-30T19:00:00'), st('2026-11-30T19:05:00')))
+        self.assertTrue(cinema.is_ring(st('unknown'), st('2026-11-30T19:05:00')))
+        for old, new in ((None, st('x')), (st('unavailable'), st('x')), (st('x'), st('x')), (st('x'), st('unknown')), (st('x'), st('y', 'other'))):
+            self.assertFalse(cinema.is_ring(old, new))
+
+    def test_offer_parsing(self):
+        sdp = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n'
+        b64 = base64.urlsafe_b64encode(sdp.encode()).decode().rstrip('=')
+        self.assertEqual(cinema.parse_offer(f'doorbell-offer:2:abcdef12-3456:{b64}'), (2, 'abcdef12-3456', sdp))
+        for bad in ('cinema', 'doorbell-offer:9:abcdef12:' + b64, 'doorbell-offer:1:x:' + b64, 'doorbell-offer:1:abcdef12:!!!',
+                    'doorbell-offer:1:abcdef12:' + base64.urlsafe_b64encode(b'hello').decode(), None):
+            self.assertIsNone(cinema.parse_offer(bad))
+
+    def test_payload_is_not_playback(self):
+        payload = cinema.doorbell_payload('voordeur', 1795000000000)
+        self.assertEqual(payload, {'kind': 'doorbell', 'camera': 'voordeur', 'at': 1795000000000})
+        self.assertFalse({'sessionId', 'mediaType', 'streamFingerprint'} & set(payload))
+
+    def test_answer_messages(self):
+        self.assertEqual(cinema.answer_from(types.SimpleNamespace(answer='v=0 answer')), ('answer', 'v=0 answer'))
+        WebRTCError = type('WebRTCError', (), {'code': 'webrtc_offer_failed', 'message': 'no'})
+        self.assertEqual(cinema.answer_from(WebRTCError()), ('error', 'webrtc_offer_failed'))
+        self.assertIsNone(cinema.answer_from(types.SimpleNamespace(candidate='a=candidate')))
+
+    async def test_ring_then_video_handshake(self):
+        writes, created, background = [], [], []
+        sdp = 'v=0\r\noffer\r\n'
+        command = {'id': 'cmd-1', 'action': 'doorbell-offer:1:session-0001:' + base64.urlsafe_b64encode(sdp.encode()).decode(), 'createdAt': 1, 'expiresAt': time.time() * 1000 + 20000, 'state': 'pending'}
+        queries = [0]
+        class Response:
+            status = 200
+            def __init__(self, body): self.body = body
+            async def __aenter__(self): return self
+            async def __aexit__(self, *_args): pass
+            async def json(self): return self.body
+        class Session:
+            def post(self, url, **kwargs):
+                if url.endswith('/query'):
+                    queries[0] += 1
+                    return Response({'projectorCommands': [command] if queries[0] == 1 else []})
+                writes.extend(kwargs['json']['steps'])
+                return Response({})
+        offers, closed = [], []
+        class Camera:
+            async def async_handle_async_webrtc_offer(self, offer, session, send):
+                offers.append((offer, session))
+                send(types.SimpleNamespace(candidate='ignored'))
+                send(types.SimpleNamespace(answer='v=0\r\nanswer\r\n'))
+            def close_webrtc_session(self, session): closed.append(session)
+        camera = Camera()
+        hass = types.SimpleNamespace(session=Session(), data={'entity_components': {'camera': types.SimpleNamespace(get_entity=lambda e: camera if e == 'camera.voordeur_voordeur' else None)}},
+                                     states=types.SimpleNamespace(get=lambda _: None), services=types.SimpleNamespace(async_call=AsyncMock(), async_register=lambda *_: None),
+                                     bus=types.SimpleNamespace(async_listen_once=lambda *_: None, async_listen=lambda *_: (lambda: None)))
+        hass.async_create_background_task = lambda coroutine, name: background.append((name, coroutine)) or types.SimpleNamespace(cancel=lambda: None)
+        hass.async_create_task = lambda coroutine: created.append(coroutine)
+        contact_listeners.clear()
+        await cinema.async_setup(hass, {'shoppinglist_cinema': {'token': 'scoped', 'bridge_id': 'bridge', 'projector_host': '192.168.1.1', 'cinema_scene': 'scene.cinema', 'owner_id': 'owner'}})
+        listener = next(fn for entities, fn in contact_listeners if entities == ['event.voordeur_voordeur_chime'])
+        for _n, c in background: c.close()
+        background.clear()
+        st = lambda state: types.SimpleNamespace(state=state, attributes={'event_type': 'ring'})
+        listener(types.SimpleNamespace(data={'entity_id': 'event.voordeur_voordeur_chime', 'old_state': st('a'), 'new_state': st('b')}))
+        await created.pop(0)
+        ring = [w for w in writes if w[1] == 'cinemaPlayback']
+        self.assertEqual(ring[0][2], cinema.companion_id('owner:doorbell'))
+        self.assertEqual(ring[0][3]['payload']['kind'], 'doorbell')
+        name, loop = background[0]
+        self.assertEqual(name, 'ShoppingList doorbell video')
+        task = asyncio.ensure_future(loop)
+        for _ in range(40):
+            await asyncio.sleep(0.05)
+            for c in list(created):
+                created.remove(c)
+                await c
+            if any(w[1] == 'cinemaCompanionData' for w in writes):
+                break
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(offers, [(sdp, 'session-0001')])
+        answer = next(w for w in writes if w[1] == 'cinemaCompanionData')
+        self.assertEqual(answer[2], cinema.companion_id('owner:doorbell-answer:1'))
+        self.assertEqual((answer[3]['key'], answer[3]['payload']['sessionId'], answer[3]['payload']['sdp']), ('owner:doorbell-answer:1', 'session-0001', 'v=0\r\nanswer\r\n'))
+        states = [w[3]['state'] for w in writes if w[1] == 'projectorCommands']
+        self.assertEqual(states, ['claimed', 'sent'])
+        self.assertEqual(closed, ['session-0001'])
+
 if __name__ == '__main__': unittest.main()

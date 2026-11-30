@@ -16,6 +16,10 @@ from homeassistant.util import dt as dt_util
 from .screen import CONTACT, ScreenGuard
 from .presence import PRESENCE_EVERY, PRESENCE_ROOMS, presence_payload, presence_record
 from .commute import COMMUTE_EVENT, commute_payload, commute_record
+from .doorbell import (
+    ANSWER_TTL_MS, DOORBELL_CAMERA, DOORBELL_CHIME, DOORBELL_POLL, DOORBELL_WINDOW, OFFER_PREFIX, answer_from, answer_record,
+    doorbell_payload, doorbell_record, is_ring, parse_offer,
+)
 from .companion import Telemetry, parse_media_session, parse_probe_metadata
 from .control_dex import DEX_BASE64, DEX_SHA256
 from .sfeer_apk import APK_BASE64, APK_PACKAGE, APK_SHA256, APK_VERSION
@@ -53,7 +57,7 @@ CONTROL_DEX = '/data/local/tmp/shoppinglist-cinema-control-v2.dex'
 SEEK_BACK = {'seek-back:60': 60000, 'seek-back:120': 120000, 'seek-back:300': 300000}
 STREMIO = 'com.stremio.one'
 PLAYBACK_POLL = 2
-BRIDGE_VERSION = '1.38.0'
+BRIDGE_VERSION = '1.40.0'
 # «Sfeer op tv» + «Ook rond de tv» without the Mac (ambience.py): the Pi drives the Samsung's YouTube and opens the
 # projector app «ShoppingList Sfeer», which shows its built-in page and follows the TV's YouTube itself.
 AMBIENCE_ACTIONS = ('ambience-show', 'ambience-hide', 'tv-pause', 'tv-resume')
@@ -852,7 +856,8 @@ async def async_setup(hass, config):
                     'projectorCommands': {'$': {'where': {'bridgeId': bridge, 'state': 'pending'}, 'order': {'createdAt': 'desc'}, 'limit': 100}},
                 }})
                 rows = response.get('projectorBridges', [])
-                commands = sorted((row for row in response.get('projectorCommands', []) if row['expiresAt'] > time.time() * 1000), key=lambda row: row['createdAt'])
+                # Doorbell video offers (doorbell.py) have their own fast loop after a ring; never block the queue here.
+                commands = sorted((row for row in response.get('projectorCommands', []) if row['expiresAt'] > time.time() * 1000 and not str(row.get('action', '')).startswith(OFFER_PREFIX)), key=lambda row: row['createdAt'])
                 if rows and rows[0].get('enabled') and commands:
                     command = commands[0]
                     valid = command['expiresAt'] > time.time() * 1000 and command['createdAt'] <= time.time() * 1000
@@ -1212,11 +1217,113 @@ async def async_setup(hass, config):
 
     unsubscribe_commute = hass.bus.async_listen(COMMUTE_EVENT, on_commute)
 
+    # Someone at the door (doorbell.py): a press on the Nest doorbell -> the record the tablets read, then for
+    # DOORBELL_WINDOW s the video handshake for each tablet that asks (the picture itself goes Google -> tablet).
+    doorbell = {**{'chime': DOORBELL_CHIME, 'camera': DOORBELL_CAMERA}, **(settings.get('doorbell') or {})}
+    ring_until = [0.0]
+    offer_task = [None]
+    webrtc_sessions = []
+
+    def camera_entity():
+        component = hass.data.get('entity_components', {}).get('camera')
+        return component.get_entity(doorbell['camera']) if component else None
+
+    async def webrtc_answer(offer_sdp, session):
+        entity = camera_entity()
+        if entity is None:
+            raise RuntimeError('camera-missing')
+        reply = asyncio.get_running_loop().create_future()
+
+        def send(message):
+            result = answer_from(message)
+            if result and not reply.done():
+                reply.set_result(result)
+        await entity.async_handle_async_webrtc_offer(offer_sdp, session, send)
+        webrtc_sessions.append(session)
+        kind, value = await asyncio.wait_for(reply, 12)
+        if kind == 'error':
+            raise RuntimeError(f'webrtc-{value}')
+        return value
+
+    def close_webrtc():
+        entity = camera_entity()
+        while webrtc_sessions:
+            session = webrtc_sessions.pop()
+            try:
+                if entity is not None:
+                    entity.close_webrtc_session(session)
+            except Exception as failure:
+                _LOGGER.debug('Doorbell stream %s not closed: %r', session, failure)
+
+    async def answer_offer(owner, command):
+        parsed = parse_offer(command.get('action', ''))
+        await update('projectorCommands', command['id'], {'state': 'claimed'})
+        error = ''
+        payload = {'at': int(time.time() * 1000)}
+        try:
+            if not parsed:
+                raise RuntimeError('offer-invalid')
+            slot, session, sdp = parsed
+            payload['sessionId'] = session
+            payload['sdp'] = await webrtc_answer(sdp, session)
+        except Exception as failure:
+            error = str(failure) if isinstance(failure, RuntimeError) else 'webrtc-failed'
+            payload['error'] = error
+            _LOGGER.warning('Doorbell video for a tablet failed: %s', error if isinstance(failure, RuntimeError) else repr(failure)[:300])
+        if parsed:
+            record = answer_record(owner, parsed[0])
+            await update('cinemaCompanionData', companion_id(record), {'ownerId': owner, 'key': record, 'expiresAt': int(time.time() * 1000) + ANSWER_TTL_MS, 'payload': payload})
+        await update('projectorCommands', command['id'], {'state': 'failed' if error else 'sent', 'error': error})
+
+    async def offer_loop(owner):
+        seen = set()
+        try:
+            while time.monotonic() < ring_until[0]:
+                try:
+                    response = await database('query', {'query': {'projectorCommands': {'$': {'where': {'bridgeId': bridge, 'state': 'pending'}, 'order': {'createdAt': 'desc'}, 'limit': 20}}}})
+                    now = time.time() * 1000
+                    for command in sorted(response.get('projectorCommands', []), key=lambda row: row['createdAt']):
+                        if str(command.get('action', '')).startswith(OFFER_PREFIX) and command['expiresAt'] > now and command['id'] not in seen:
+                            seen.add(command['id'])
+                            hass.async_create_task(answer_offer(owner, command))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as failure:
+                    _LOGGER.debug('Doorbell offers not read: %r', failure)
+                await asyncio.sleep(DOORBELL_POLL)
+            # Google ends a stream by itself after 5 min; the tablets close theirs after 60 s. Tidy up at the end.
+            await asyncio.sleep(30)
+        finally:
+            close_webrtc()
+            offer_task[0] = None
+
+    async def publish_ring():
+        owner = settings.get('owner_id')
+        if not owner:
+            return
+        ring_until[0] = time.monotonic() + DOORBELL_WINDOW
+        if offer_task[0] is None:
+            offer_task[0] = hass.async_create_background_task(offer_loop(owner), 'ShoppingList doorbell video')
+        try:
+            await update('cinemaPlayback', companion_id(doorbell_record(owner)), {'ownerId': owner, 'bridgeId': bridge, 'payload': doorbell_payload(doorbell['camera'].split('.', 1)[-1], time.time() * 1000)})
+        except Exception as failure:
+            _LOGGER.warning('Doorbell ring not published: %r', failure)
+
+    @callback
+    def on_chime(event):
+        if is_ring(event.data.get('old_state'), event.data.get('new_state')):
+            hass.async_create_task(publish_ring())
+
+    unsubscribe_chime = async_track_state_change_event(hass, [doorbell['chime']], on_chime)
+
     async def shutdown(_event):
         unsubscribe()
         unsubscribe_button()
         unsubscribe_presence()
         unsubscribe_commute()
+        unsubscribe_chime()
+        if offer_task[0] is not None:
+            offer_task[0].cancel()
         presence_task.cancel()
         # The LED strip loop is not needed while Home Assistant stops (it warned about delaying the shutdown).
         if light_task[0] and not light_task[0].done():

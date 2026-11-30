@@ -491,3 +491,21 @@ html[data-aod="night"] body {
     animation: none;
   }
 }
+
+/* «Er wordt aangebeld»: het belletje schudt en het live-bolletje pulseert (niet bij «verminderde beweging»). */
+@keyframes doorbell-ring {
+  0%, 50%, 100% { transform: rotate(0); }
+  10% { transform: rotate(14deg); }
+  20% { transform: rotate(-12deg); }
+  30% { transform: rotate(8deg); }
+  40% { transform: rotate(-4deg); }
+}
+@keyframes doorbell-live {
+  0% { box-shadow: 0 0 0 0 rgb(255 77 77 / 0.7); }
+  70% { box-shadow: 0 0 0 8px rgb(255 77 77 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(255 77 77 / 0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .doorbell-bell { animation: doorbell-ring 1.6s ease-in-out infinite; transform-origin: 50% 10%; }
+  .doorbell-live { animation: doorbell-live 1.6s infinite; }
+}

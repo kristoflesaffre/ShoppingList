@@ -35,6 +35,7 @@ import { useFitToScreen } from "@/lib/use_fit_to_screen";
 import { useCalendarLists } from "@/hooks/use_calendar_lists";
 import { DayMealEditor } from "@/components/day_meal_editor";
 import { RoundIcons } from "@/components/ui/round_icon_button";
+import { DoorbellOverlay } from "@/components/doorbell_overlay";
 
 /**
  * Kalender (canvas «KC»): de agenda met linksboven het eten van vandaag en in «Komende afspraken» de eettegel van
@@ -647,6 +648,8 @@ export default function KalenderPage() {
             }}
           />
         </div>
+        {/* Iemand belt aan: het live beeld van de deurbel over de hele tablet (canvas «Er wordt aangebeld» A). */}
+        <DoorbellOverlay enabled={tabletDevice} />
       </div>
       {data ? (
         <DayMealEditor open={editing} onClose={() => setEditing(false)} iso={todayKey} lists={data.lists as never} recipes={data.recipes as never} />

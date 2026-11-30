@@ -219,6 +219,11 @@
   --commute-accent: #ffc53d;
   --commute-home-from: #3fae63;
   --commute-home-to: #2a7a44;
+  /* «Er wordt aangebeld» (canvas «Er wordt aangebeld» A · Volledig scherm): geel belletje, donker beeldvlak, rood live-bolletje, in beide thema's gelijk. */
+  --doorbell-accent: #ffc53d;
+  --doorbell-ink: #2a1f00;
+  --doorbell-stage: #1f2733;
+  --doorbell-live: #ff4d4d;
 }
 
 /*

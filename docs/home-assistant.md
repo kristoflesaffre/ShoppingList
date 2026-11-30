@@ -1,5 +1,23 @@
 # Home Assistant on the Raspberry Pi
 
+## Er wordt aangebeld → live beeld op de tablets, bridge 1.40.0 (2026-11-30)
+
+- **Deurbel in Home Assistant:** integratie «Google Nest» (Device Access-project «Home Assistant», Google Cloud-project
+  «Home Assistant Nest», Pub/Sub-topic `home-assistant-nest`). Entiteiten: `event.voordeur_voordeur_chime` (belbeurt),
+  `event.voordeur_voordeur_motion`, `camera.voordeur_voordeur` (enkel WebRTC, 1600 × 1200, 4:3).
+- **Ring → app:** de Pi (`doorbell.py`) ziet een nieuwe tijd op `event.voordeur_voordeur_chime` en schrijft
+  `cinemaPlayback` companionId("{owner}:doorbell") met `kind: "doorbell"`. De tablets in dashboardstand (startpagina-
+  dashboard en de kalender op de keukentablet) tonen `DoorbellOverlay` (canvas «Er wordt aangebeld» A) 60 s lang.
+- **Beeld:** de tablet maakt een WebRTC-offer → `POST /api/doorbell/stream` → opdracht `doorbell-offer:<slot>:<sessie>:<SDP>`
+  → de Pi vraagt de camera-entiteit om een antwoord → `cinemaCompanionData` «{owner}:doorbell-answer:<slot>» → de server
+  geeft het terug. Het beeld zelf gaat rechtstreeks van Google naar de tablet. De Pi luistert enkel 120 s na een
+  belbeurt (elke 0,5 s) en sluit daarna de stromen; vooraf wordt nooit iets gestart.
+- **Rechten:** `scripts/allow-bridge-doorbell.mjs` (geïnstalleerd 2026-11-30): de Pi mag enkel dat ringrecord en de vier
+  antwoordvakjes schrijven, nooit lezen of wissen.
+- **Gemeten (2026-11-30):** handdruk in Home Assistant 1,7 s + eerste beeld 0,7 s. De deurbel zelf deed er met de
+  binnenbel aan 17 s tot minuten over (te weinig stroom bij het drukken, licht valt uit); met «Binnenbel» uit ~6 s.
+  Blijvende oplossing: beltransformator (Nest: 16–24 V AC, ≥ 10 VA) of de chime connector nakijken.
+
 ## Onderweg naar huis → dashboard, agenda en Chloé, bridge 1.39.0 (2026-11-29)
 
 Kristof leaves the zone «KBC Leuven» (`zone.kbc_leuven`, 200 m) on a working day → automation «Kristof onderweg
