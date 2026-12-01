@@ -100,27 +100,23 @@ function CameraLane({ selected, onPick }: { selected: string; onPick: (id: strin
 }
 
 /**
- * Dicht: de lage rij onderaan de linkerkolom, canvas Rij 5 · Rondjes. Links «Camera's · Live op aanvraag», rechts
+ * Dicht: de lage rij onderaan de linkerkolom, canvas Rij 5 · Rondjes. Links enkel een geel camera-icoon, rechts
  * ronde knoppen met een gekleurde ring per camera (horizontaal scrollbaar).
  */
 export function DashboardCameraRow({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <section
       aria-label="Camera's"
-      className="flex h-[98px] shrink-0 items-center gap-3.5 overflow-hidden rounded-[22px] bg-[linear-gradient(120deg,#141821_0%,var(--doorbell-stage)_100%)] py-3 pl-4 text-fixed-white"
+      className="flex h-[98px] shrink-0 items-center gap-3 overflow-hidden rounded-[22px] bg-[linear-gradient(120deg,#141821_0%,var(--doorbell-stage)_100%)] py-3 pl-4 text-fixed-white"
     >
-      <div className="flex w-24 shrink-0 flex-col gap-1">
-        <span className="flex size-8 items-center justify-center rounded-[10px] bg-[var(--doorbell-accent)] text-[var(--doorbell-ink)]">
-          <CameraGlyph className="size-[18px]" />
-        </span>
-        <span className="mt-0.5 text-[15px] font-extrabold leading-tight">Camera&apos;s</span>
-        <span className="text-[11px] font-semibold leading-tight text-fixed-white/[0.62]">Live op aanvraag</span>
-      </div>
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-[var(--doorbell-accent)] text-[var(--doorbell-ink)]" aria-hidden>
+        <CameraGlyph className="size-[26px]" />
+      </span>
       <span className="h-14 w-px shrink-0 bg-fixed-white/[0.14]" aria-hidden />
       <div
         role="group"
         aria-label="Camera kiezen"
-        className="flex min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-1 snap-x gap-1 overflow-x-auto pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {HOME_CAMERAS.map((c) => {
           const look = LOOK[c.id];
@@ -129,7 +125,7 @@ export function DashboardCameraRow({ onOpen }: { onOpen: (id: string) => void })
               key={c.id}
               type="button"
               onClick={() => onOpen(c.id)}
-              className="group flex w-[72px] shrink-0 snap-start flex-col items-center gap-[5px] rounded-2xl text-[11.5px] font-bold text-fixed-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white"
+              className="group flex w-[76px] shrink-0 snap-start flex-col items-center gap-[5px] rounded-2xl text-[11.5px] font-bold text-fixed-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white"
             >
               <span className="size-[52px] rounded-full p-[2.5px] transition-transform group-active:scale-95" style={{ backgroundImage: look?.ring ?? "linear-gradient(135deg,#9aa3b5,#5d6472)" }}>
                 <span className="flex size-full items-center justify-center rounded-full border-2 border-[#1a1f2a] bg-[#2b3444]">
