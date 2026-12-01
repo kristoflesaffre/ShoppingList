@@ -4,6 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { db } from "@/lib/db";
 import { hhmm } from "@/lib/commute";
+import { useCameraStream, type CameraStreamState } from "@/components/use_camera_stream";
 import { DOORBELL_SHOW_MS, cameraLabel, parseDoorbell, secondsLeft, visibleDoorbell, type Doorbell } from "@/lib/doorbell";
 
 /**
@@ -56,67 +57,10 @@ function useDoorbell(enabled: boolean): { ring: Doorbell | null; now: number; di
   return { ring, now, dismiss };
 }
 
-type VideoState = "loading" | "live" | "failed";
-
-/** Eén WebRTC-stroom zolang het scherm open is (een nieuwe belbeurt tijdens het kijken houdt dezelfde stroom). */
-function useDoorbellVideo(open: boolean, videoRef: React.MutableRefObject<HTMLVideoElement | null>): VideoState {
-  const { user } = db.useAuth();
-  const token = (user as { refresh_token?: string } | null | undefined)?.refresh_token ?? null;
-  const [state, setState] = React.useState<VideoState>("loading");
-  React.useEffect(() => {
-    if (!open || !token) return;
-    let stopped = false;
-    setState("loading");
-    const pc = new RTCPeerConnection();
-    // Google's camera wil audio, video en een datakanaal in die volgorde (zoals de Home Assistant-app doet).
-    pc.addTransceiver("audio", { direction: "recvonly" });
-    pc.addTransceiver("video", { direction: "recvonly" });
-    pc.createDataChannel("dataSendChannel");
-    const stream = new MediaStream();
-    pc.ontrack = (e) => {
-      stream.addTrack(e.track);
-      const v = videoRef.current;
-      if (v && v.srcObject !== stream) v.srcObject = stream;
-    };
-    pc.onconnectionstatechange = () => {
-      if (!stopped && (pc.connectionState === "failed" || pc.connectionState === "closed")) setState("failed");
-    };
-    (async () => {
-      try {
-        await pc.setLocalDescription(await pc.createOffer());
-        const res = await fetch("/api/doorbell/stream", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ sdp: pc.localDescription?.sdp }),
-        });
-        const data = (await res.json().catch(() => null)) as { sdp?: string } | null;
-        if (stopped) return;
-        if (!res.ok || !data?.sdp) throw new Error("no-answer");
-        await pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
-      } catch {
-        if (!stopped) setState("failed");
-      }
-    })();
-    const shown = videoRef.current;
-    return () => {
-      stopped = true;
-      pc.close();
-      stream.getTracks().forEach((t) => t.stop());
-      if (shown) shown.srcObject = null;
-    };
-  }, [open, token, videoRef]);
-  React.useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !open) return;
-    const live = () => setState("live");
-    v.addEventListener("playing", live);
-    return () => v.removeEventListener("playing", live);
-  }, [open, videoRef]);
-  return state;
-}
+type VideoState = CameraStreamState;
 
 /** Maakt een dimmend of zwart always-on-scherm wakker (zelfde weg als een tik; `use_always_on.ts`). */
-function wakeScreen() {
+export function wakeScreen() {
   window.dispatchEvent(new Event("pointerdown"));
 }
 
@@ -159,7 +103,7 @@ export function DoorbellOverlay({ enabled }: { enabled: boolean }) {
   const { ring, now, dismiss } = useDoorbell(enabled);
   const open = enabled && ring !== null;
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
-  const video = useDoorbellVideo(open, videoRef);
+  const video = useCameraStream(open, videoRef);
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
   React.useEffect(() => {

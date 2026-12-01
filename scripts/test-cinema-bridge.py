@@ -1023,8 +1023,9 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
     def test_offer_parsing(self):
         sdp = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n'
         b64 = base64.urlsafe_b64encode(sdp.encode()).decode().rstrip('=')
-        self.assertEqual(cinema.parse_offer(f'doorbell-offer:2:abcdef12-3456:{b64}'), (2, 'abcdef12-3456', sdp))
-        for bad in ('cinema', 'doorbell-offer:9:abcdef12:' + b64, 'doorbell-offer:1:x:' + b64, 'doorbell-offer:1:abcdef12:!!!',
+        self.assertEqual(cinema.parse_offer(f'doorbell-offer:2:abcdef12-3456:{b64}'), (2, 'abcdef12-3456', None, sdp))
+        self.assertEqual(cinema.parse_offer(f'doorbell-offer:0:abcdef12-3456:achtertuin_camera_puddy:{b64}'), (0, 'abcdef12-3456', 'achtertuin_camera_puddy', sdp))
+        for bad in ('cinema', f'doorbell-offer:0:abcdef12:Voor.deur:{b64}', f'doorbell-offer:0:abcdef12:a:b:{b64}', 'doorbell-offer:9:abcdef12:' + b64, 'doorbell-offer:1:x:' + b64, 'doorbell-offer:1:abcdef12:!!!',
                     'doorbell-offer:1:abcdef12:' + base64.urlsafe_b64encode(b'hello').decode(), None):
             self.assertIsNone(cinema.parse_offer(bad))
 
@@ -1082,7 +1083,7 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ring[0][2], cinema.companion_id('owner:doorbell'))
         self.assertEqual(ring[0][3]['payload']['kind'], 'doorbell')
         name, loop = background[0]
-        self.assertEqual(name, 'ShoppingList doorbell video')
+        self.assertEqual(name, 'ShoppingList camera video')
         task = asyncio.ensure_future(loop)
         for _ in range(40):
             await asyncio.sleep(0.05)
@@ -1101,5 +1102,41 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
         states = [w[3]['state'] for w in writes if w[1] == 'projectorCommands']
         self.assertEqual(states, ['claimed', 'sent'])
         self.assertEqual(closed, ['session-0001'])
+
+    async def test_dashboard_camera_opens_the_offer_loop(self):
+        background = []
+        sdp = 'v=0\r\noffer\r\n'
+        offer = {'id': 'cmd-2', 'action': 'doorbell-offer:0:session-0002:achtertuin_camera_puddy:' + base64.urlsafe_b64encode(sdp.encode()).decode(), 'createdAt': 1, 'expiresAt': time.time() * 1000 + 20000, 'state': 'pending'}
+        class Response:
+            status = 200
+            def __init__(self, body): self.body = body
+            async def __aenter__(self): return self
+            async def __aexit__(self, *_args): pass
+            async def json(self): return self.body
+        class Session:
+            def post(self, url, **kwargs):
+                if url.endswith('/query'):
+                    return Response({'projectorBridges': [{'id': 'bridge', 'enabled': True}], 'projectorCommands': [offer]})
+                return Response({})
+        hass = types.SimpleNamespace(session=Session(), data={}, states=types.SimpleNamespace(get=lambda _: None),
+                                     services=types.SimpleNamespace(async_call=AsyncMock(), async_register=lambda *_: None),
+                                     bus=types.SimpleNamespace(async_listen_once=lambda *_: None, async_listen=lambda *_: (lambda: None)))
+        hass.async_create_background_task = lambda coroutine, name: background.append((name, coroutine)) or types.SimpleNamespace(cancel=lambda: None)
+        hass.async_create_task = lambda coroutine: coroutine.close()
+        contact_listeners.clear()
+        await cinema.async_setup(hass, {'shoppinglist_cinema': {'token': 'scoped', 'bridge_id': 'bridge', 'projector_host': '192.168.1.1', 'cinema_scene': 'scene.cinema', 'owner_id': 'owner'}})
+        worker = next(c for n, c in background if n == 'ShoppingList cinema queue')
+        for n, c in list(background):
+            if c is not worker: c.close()
+        background.clear()
+        task = asyncio.ensure_future(worker)
+        for _ in range(40):
+            await asyncio.sleep(0.05)
+            if background: break
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual([n for n, _c in background], ['ShoppingList camera video'])
+        for _n, c in background: c.close()
 
 if __name__ == '__main__': unittest.main()

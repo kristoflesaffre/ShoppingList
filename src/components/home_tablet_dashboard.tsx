@@ -19,6 +19,7 @@ import { CalendarLoosePlate } from "@/components/calendar_day_visuals";
 import { useWakeRefresh } from "@/hooks/use_wake_refresh";
 import "@/app/aod-toned.css";
 import { CommuteBanner } from "@/components/commute_card";
+import { DashboardCameraLive, DashboardCameraRow, type OpenCamera } from "@/components/dashboard_cameras";
 
 /**
  * Tablet-dashboard (canvas «Dashboard tablet · B iteratie»), gemaakt voor een Galaxy Tab liggend
@@ -714,10 +715,21 @@ export function HomeTabletDashboard({
   const morning = moment === "ochtend";
   useSunset(moment === "avond" && active);
   const zoom = useDashboardZoom(active);
+  // Camera's (canvas «Camera's op het dashboard» C): overdag een lage rij onderaan links; open vult de linkerkolom.
+  const [camera, setCamera] = React.useState<OpenCamera | null>(null);
+  const showCameras = moment !== "avond";
+  const cameraOpen = showCameras && camera !== null && active;
+  const openCamera = React.useCallback((id: string) => setCamera({ id, openedAt: Date.now() }), []);
+  const closeCamera = React.useCallback(() => setCamera(null), []);
+  React.useEffect(() => {
+    if (!active || !showCameras) setCamera(null);
+  }, [active, showCameras]);
   // Hoogte van de bovenste rij links: het takenpaneel rechts krijgt precies die hoogte (het grid loopt door).
   const leftRef = React.useRef<HTMLDivElement>(null);
   const [topRowHeight, setTopRowHeight] = React.useState<number | null>(null);
   React.useEffect(() => {
+    // Met een open camera is er geen bovenste rij: de post-its houden hun laatste hoogte.
+    if (cameraOpen) return;
     const row = leftRef.current?.firstElementChild as HTMLElement | null;
     if (!row || typeof ResizeObserver === "undefined") return;
     // Meetlat van 100px in het raster: is het raster verkleind (`zoom`), dan geven browsers de hoogte soms mét en
@@ -728,7 +740,8 @@ export function HomeTabletDashboard({
     row.parentElement?.appendChild(ruler);
     const measure = () => {
       const unit = ruler.getBoundingClientRect().height / 100 || 1;
-      setTopRowHeight(Math.round(row.getBoundingClientRect().height / unit));
+      const height = Math.round(row.getBoundingClientRect().height / unit);
+      if (height > 0) setTopRowHeight(height);
     };
     const ro = new ResizeObserver(measure);
     ro.observe(row);
@@ -737,7 +750,7 @@ export function HomeTabletDashboard({
       ro.disconnect();
       ruler.remove();
     };
-  }, [moment, zoom]);
+  }, [moment, zoom, cameraOpen]);
   // Min. 650px hoog, zodat posters en lichtpaneel niet geplet worden (posters ±130px, zie POSTER_LIMIT). Is het
   // scherm daarvoor te laag, dan wordt het hele raster kleiner (`useDashboardZoom`) i.p.v. onderaan weg te vallen.
   const frame = (
@@ -746,7 +759,9 @@ export function HomeTabletDashboard({
   return (
     <div className="flex h-[var(--dash-h)] gap-3.5 pt-5" style={frame}>
       <div ref={leftRef} className="flex w-[min(497px,46%)] shrink-0 flex-col gap-3.5">
-        {moment === "avond" ? (
+        {cameraOpen && camera ? (
+          <DashboardCameraLive camera={camera} onPick={openCamera} onClose={closeCamera} />
+        ) : moment === "avond" ? (
           <EveningLeft weather={weather} todayMeal={todayMeal} tomorrowMeal={tomorrowMeal} />
         ) : (
           <>
@@ -758,6 +773,7 @@ export function HomeTabletDashboard({
               <TodayMeal meal={todayMeal} />
               {morning ? null : <TomorrowMeal meal={tomorrowMeal} />}
             </div>
+            <DashboardCameraRow onOpen={openCamera} />
           </>
         )}
       </div>

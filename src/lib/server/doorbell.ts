@@ -3,13 +3,16 @@ import { getInstantAdminDb } from "./instant-admin";
 import { companionId } from "./cinema-companion";
 import { ownerBridge } from "./projector-relay";
 import { DOORBELL_SHOW_MS, DOORBELL_SLOTS, parseDoorbell } from "../doorbell";
+import { homeCamera } from "../cameras";
 
 /**
  * «Er wordt aangebeld»: de videohanddruk voor één tablet (Pi-bridge ≥ 1.40.0, `doorbell.py`).
  * De tablet maakt een WebRTC-offer; deze server zet die als opdracht `doorbell-offer:<slot>:<sessie>:<SDP>` klaar voor de
  * Pi (buiten het gewone opdrachtenslot, zodat een film of X-Ray de deurbel nooit ophoudt). De Pi vraagt de camera in
  * Home Assistant om een antwoord en schrijft dat in «doorbell-answer:<slot>». Het beeld zelf gaat rechtstreeks van
- * Google naar de tablet. Enkel kort na een echte belbeurt: anders weigert de server (en de Pi luistert dan ook niet).
+ * Google naar de tablet. Zonder camera: enkel kort na een echte belbeurt (de deurbel), anders weigert de server.
+ * Met een camera uit `HOME_CAMERAS` (de camerarij op het dashboard, bridge ≥ 1.41.0): altijd, de opdracht wordt
+ * `doorbell-offer:<slot>:<sessie>:<camera>:<SDP>` en de Pi opent daarvoor zelf zijn snelle lus.
  */
 const OFFER_TTL_MS = 20_000;
 const ANSWER_WAIT_MS = 15_000;
@@ -30,19 +33,23 @@ export function validOffer(sdp: unknown): sdp is string {
 
 type AnswerPayload = { sessionId?: string; sdp?: string; error?: string; at?: number };
 
-export async function doorbellAnswer(owner: string, offer: string): Promise<string> {
+export async function doorbellAnswer(owner: string, offer: string, camera?: string): Promise<string> {
   const db = database();
-  const ringRows = await db.query({ cinemaPlayback: { $: { where: { id: companionId(`${owner}:doorbell`) } } } });
-  const ring = parseDoorbell(ringRows.cinemaPlayback[0]?.ownerId === owner ? ringRows.cinemaPlayback[0]?.payload : null);
   const now = Date.now();
-  if (!ring || now - ring.at > DOORBELL_SHOW_MS + 30_000) throw new Error("no-ring");
+  if (camera !== undefined) {
+    if (!homeCamera(camera)) throw new Error("unknown-camera");
+  } else {
+    const ringRows = await db.query({ cinemaPlayback: { $: { where: { id: companionId(`${owner}:doorbell`) } } } });
+    const ring = parseDoorbell(ringRows.cinemaPlayback[0]?.ownerId === owner ? ringRows.cinemaPlayback[0]?.payload : null);
+    if (!ring || now - ring.at > DOORBELL_SHOW_MS + 30_000) throw new Error("no-ring");
+  }
   const bridge = await ownerBridge(owner);
   if (!bridge?.enabled) throw new Error("bridge-unavailable");
   const slot = Math.floor(Math.random() * DOORBELL_SLOTS);
   const sessionId = randomUUID();
   await db.transact(db.tx.projectorCommands[randomUUID()].create({
     bridgeId: bridge.id,
-    action: `doorbell-offer:${slot}:${sessionId}:${base64url(offer)}`,
+    action: `doorbell-offer:${slot}:${sessionId}:${camera ? `${camera}:` : ""}${base64url(offer)}`,
     createdAt: now,
     expiresAt: now + OFFER_TTL_MS,
     state: "pending",
