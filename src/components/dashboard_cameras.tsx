@@ -9,8 +9,8 @@ import { wakeScreen } from "@/components/doorbell_overlay";
 
 /**
  * Camera's op het dashboard, canvas «Camera's op het dashboard» C · Derde rij links
- * (https://claude.ai/artifact/Br6d1SfDvhcqB2xnVGahjA): onderaan de linkerkolom een lage rij met de camera's
- * (horizontaal scrollbaar). Een tik opent het live beeld meteen over het hele scherm (zoals het deurbelscherm), met
+ * (https://claude.ai/artifact/Br6d1SfDvhcqB2xnVGahjA): onderaan de linkerkolom een lage rij met de camera's in de
+ * stijl Rij 5 · Rondjes (horizontaal scrollbaar). Een tik opent het live beeld meteen over het hele scherm (zoals het deurbelscherm), met
  * dezelfde rij onderaan om te wisselen; na 3 min of met ✕ sluit het. Pas op aanvraag, nooit vooraf (bridge ≥ 1.41.0).
  */
 
@@ -25,22 +25,58 @@ function CameraGlyph({ className }: { className?: string }) {
   );
 }
 
-function CameraLane({ selected, onPick, large = false }: { selected: string | null; onPick: (id: string) => void; large?: boolean }) {
+/** Per camera een eigen icoon en ringkleur (canvas Rij 5 · Rondjes). */
+const LOOK: Record<string, { ring: string; icon: React.ReactNode }> = {
+  voordeur_voordeur: {
+    ring: "linear-gradient(135deg,#ffc53d,#ff7a59)",
+    icon: (
+      <>
+        <path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18" />
+        <path d="M14.5 12h.01" />
+      </>
+    ),
+  },
+  achtertuin_achtertuin_camera: {
+    ring: "linear-gradient(135deg,#7cc77e,#2f9a6a)",
+    icon: (
+      <>
+        <path d="M12 21v-6" />
+        <path d="M12 3a5 5 0 0 0-5 5 4 4 0 0 0 1 7h8a4 4 0 0 0 1-7 5 5 0 0 0-5-5z" />
+      </>
+    ),
+  },
+  achtertuin_camera_puddy: {
+    ring: "linear-gradient(135deg,#5fd3c6,#178f86)",
+    icon: (
+      <>
+        <path d="M15 10l5-3v10l-5-3" />
+        <rect x="3" y="6" width="12" height="12" rx="2" />
+      </>
+    ),
+  },
+  woonkamer_woonkamer: {
+    ring: "linear-gradient(135deg,#f08a6c,#d9534f)",
+    icon: (
+      <>
+        <path d="M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3" />
+        <path d="M2 13a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v5H2z" />
+      </>
+    ),
+  },
+  kinderkamer_kinderkamer: {
+    ring: "linear-gradient(135deg,#9d86ef,#6a4fd1)",
+    icon: <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />,
+  },
+};
+
+/** Volledig scherm: grote knoppen onderaan om van camera te wisselen (horizontaal scrollbaar). */
+function CameraLane({ selected, onPick }: { selected: string; onPick: (id: string) => void }) {
   const laneRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    if (!selected) return;
     laneRef.current?.querySelector<HTMLElement>(`[data-camera="${selected}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
   return (
-    <div
-      ref={laneRef}
-      role="group"
-      aria-label="Camera kiezen"
-      className={cn(
-        "flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-        large ? "gap-2.5" : "-mx-3 gap-1.5 scroll-px-3 px-3",
-      )}
-    >
+    <div ref={laneRef} role="group" aria-label="Camera kiezen" className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {HOME_CAMERAS.map((c) => {
         const on = c.id === selected;
         return (
@@ -51,9 +87,8 @@ function CameraLane({ selected, onPick, large = false }: { selected: string | nu
             aria-pressed={on}
             onClick={() => onPick(c.id)}
             className={cn(
-              large ? "h-14 shrink-0 snap-start rounded-pill px-[22px] text-[17px] font-bold transition-colors" : "h-[52px] min-w-[92px] shrink-0 snap-start rounded-[14px] px-4 text-[13.5px] font-bold transition-colors",
-              "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white",
-              on ? "bg-fixed-white text-[#141821]" : "bg-fixed-white/[0.12] text-fixed-white [@media(hover:hover)]:hover:bg-fixed-white/20",
+              "h-14 shrink-0 snap-start rounded-pill px-[22px] text-[17px] font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white",
+              on ? "bg-fixed-white text-[#141821]" : "bg-fixed-white/[0.16] text-fixed-white",
             )}
           >
             {c.label}
@@ -64,15 +99,50 @@ function CameraLane({ selected, onPick, large = false }: { selected: string | nu
   );
 }
 
-/** Dicht: de lage rij onderaan de linkerkolom. */
+/**
+ * Dicht: de lage rij onderaan de linkerkolom, canvas Rij 5 · Rondjes. Links «Camera's · Live op aanvraag», rechts
+ * ronde knoppen met een gekleurde ring per camera (horizontaal scrollbaar).
+ */
 export function DashboardCameraRow({ onOpen }: { onOpen: (id: string) => void }) {
   return (
-    <section aria-label="Camera's" className="flex shrink-0 flex-col gap-2 rounded-[22px] bg-[var(--doorbell-stage)] px-3 pb-3 pt-2.5 text-fixed-white">
-      <span className="flex items-center gap-1.5 pl-1 text-[10.5px] font-extrabold tracking-[0.08em] text-fixed-white/75">
-        <CameraGlyph className="size-3.5" />
-        CAMERA&apos;S
-      </span>
-      <CameraLane selected={null} onPick={onOpen} />
+    <section
+      aria-label="Camera's"
+      className="flex h-[98px] shrink-0 items-center gap-3.5 overflow-hidden rounded-[22px] bg-[linear-gradient(120deg,#141821_0%,var(--doorbell-stage)_100%)] py-3 pl-4 text-fixed-white"
+    >
+      <div className="flex w-24 shrink-0 flex-col gap-1">
+        <span className="flex size-8 items-center justify-center rounded-[10px] bg-[var(--doorbell-accent)] text-[var(--doorbell-ink)]">
+          <CameraGlyph className="size-[18px]" />
+        </span>
+        <span className="mt-0.5 text-[15px] font-extrabold leading-tight">Camera&apos;s</span>
+        <span className="text-[11px] font-semibold leading-tight text-fixed-white/[0.62]">Live op aanvraag</span>
+      </div>
+      <span className="h-14 w-px shrink-0 bg-fixed-white/[0.14]" aria-hidden />
+      <div
+        role="group"
+        aria-label="Camera kiezen"
+        className="flex min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {HOME_CAMERAS.map((c) => {
+          const look = LOOK[c.id];
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onOpen(c.id)}
+              className="group flex w-[72px] shrink-0 snap-start flex-col items-center gap-[5px] rounded-2xl text-[11.5px] font-bold text-fixed-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white"
+            >
+              <span className="size-[52px] rounded-full p-[2.5px] transition-transform group-active:scale-95" style={{ backgroundImage: look?.ring ?? "linear-gradient(135deg,#9aa3b5,#5d6472)" }}>
+                <span className="flex size-full items-center justify-center rounded-full border-2 border-[#1a1f2a] bg-[#2b3444]">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-5">
+                    {look?.icon ?? <path d="M15 10l5-3v10l-5-3M3 6h12v12H3z" />}
+                  </svg>
+                </span>
+              </span>
+              <span className="max-w-full truncate">{c.label}</span>
+            </button>
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -156,7 +226,7 @@ export function DashboardCameraLive({ camera, onPick, onClose }: { camera: OpenC
           </span>
         ) : null}
         <div className="min-w-0 flex-1">
-          <CameraLane selected={camera.id} onPick={onPick} large />
+          <CameraLane selected={camera.id} onPick={onPick} />
         </div>
       </div>
     </section>,
