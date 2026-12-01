@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { CAMERA_VIEW_MS, HOME_CAMERAS, homeCamera, viewLeft } from "@/lib/cameras";
 import { useCameraStream } from "@/components/use_camera_stream";
@@ -9,8 +10,8 @@ import { wakeScreen } from "@/components/doorbell_overlay";
 /**
  * Camera's op het dashboard, canvas «Camera's op het dashboard» C · Derde rij links
  * (https://claude.ai/artifact/Br6d1SfDvhcqB2xnVGahjA): onderaan de linkerkolom een lage rij met de camera's
- * (horizontaal scrollbaar). Een tik maakt van de hele linkerkolom het live beeld (4:3) met dezelfde rij eronder;
- * na 3 min of met «Sluiten» komen weer en eten terug. Pas op aanvraag, nooit vooraf (bridge ≥ 1.41.0).
+ * (horizontaal scrollbaar). Een tik opent het live beeld meteen over het hele scherm (zoals het deurbelscherm), met
+ * dezelfde rij onderaan om te wisselen; na 3 min of met ✕ sluit het. Pas op aanvraag, nooit vooraf (bridge ≥ 1.41.0).
  */
 
 export type OpenCamera = { id: string; openedAt: number };
@@ -24,7 +25,7 @@ function CameraGlyph({ className }: { className?: string }) {
   );
 }
 
-function CameraLane({ selected, onPick }: { selected: string | null; onPick: (id: string) => void }) {
+function CameraLane({ selected, onPick, large = false }: { selected: string | null; onPick: (id: string) => void; large?: boolean }) {
   const laneRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!selected) return;
@@ -35,7 +36,10 @@ function CameraLane({ selected, onPick }: { selected: string | null; onPick: (id
       ref={laneRef}
       role="group"
       aria-label="Camera kiezen"
-      className="-mx-3 flex snap-x snap-mandatory gap-1.5 overflow-x-auto scroll-px-3 px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className={cn(
+        "flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        large ? "gap-2.5" : "-mx-3 gap-1.5 scroll-px-3 px-3",
+      )}
     >
       {HOME_CAMERAS.map((c) => {
         const on = c.id === selected;
@@ -47,7 +51,8 @@ function CameraLane({ selected, onPick }: { selected: string | null; onPick: (id
             aria-pressed={on}
             onClick={() => onPick(c.id)}
             className={cn(
-              "h-[52px] min-w-[92px] shrink-0 snap-start rounded-[14px] px-4 text-[13.5px] font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white",
+              large ? "h-14 shrink-0 snap-start rounded-pill px-[22px] text-[17px] font-bold transition-colors" : "h-[52px] min-w-[92px] shrink-0 snap-start rounded-[14px] px-4 text-[13.5px] font-bold transition-colors",
+              "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white",
               on ? "bg-fixed-white text-[#141821]" : "bg-fixed-white/[0.12] text-fixed-white [@media(hover:hover)]:hover:bg-fixed-white/20",
             )}
           >
@@ -72,13 +77,12 @@ export function DashboardCameraRow({ onOpen }: { onOpen: (id: string) => void })
   );
 }
 
-/** Open: het live beeld vult de linkerkolom; dezelfde rij eronder om te wisselen. */
+/** Open: het live beeld over het hele scherm (4:3, volledig zichtbaar), de rij onderaan om te wisselen. */
 export function DashboardCameraLive({ camera, onPick, onClose }: { camera: OpenCamera; onPick: (id: string) => void; onClose: () => void }) {
   const info = homeCamera(camera.id);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const video = useCameraStream(true, videoRef, camera.id);
   const [now, setNow] = React.useState(() => Date.now());
-  const [full, setFull] = React.useState(false);
   React.useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
@@ -93,71 +97,69 @@ export function DashboardCameraLive({ camera, onPick, onClose }: { camera: OpenC
     return () => window.clearInterval(t);
   }, []);
   React.useEffect(() => {
-    if (!full) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [full]);
+  }, [onClose]);
   if (!info) return null;
-  const left = viewLeft(camera.openedAt, now);
-  return (
+  return createPortal(
     <section
+      role="dialog"
+      aria-modal="true"
       aria-label={`Camera ${info.label}, live`}
       data-aod-pass
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[24px] bg-[var(--doorbell-stage)] text-fixed-white shadow-[0_18px_40px_-22px_rgba(20,24,33,0.8)]"
+      className="fixed inset-0 z-[900] overflow-hidden bg-black font-sans text-fixed-white"
     >
-      <div className={cn("relative overflow-hidden bg-black", full ? "fixed inset-0 z-[900]" : "aspect-[4/3] w-full shrink-0")}>
-        <video ref={videoRef} autoPlay muted playsInline className={cn("absolute inset-0 size-full", full ? "object-contain" : "object-cover")} />
-        {video !== "live" ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-            {video === "loading" ? (
-              <>
-                <span className="size-10 animate-spin rounded-full border-4 border-fixed-white/20 border-t-fixed-white" aria-hidden />
-                <p className="text-base font-semibold text-fixed-white/80">Beeld van {info.label.toLowerCase()} laden…</p>
-              </>
-            ) : (
-              <>
-                <p className="text-xl font-extrabold">Geen beeld beschikbaar</p>
-                <p className="text-sm text-fixed-white/75">Probeer een andere camera of kijk in de Google Home-app.</p>
-              </>
-            )}
-          </div>
-        ) : (
-          <span className="absolute left-3.5 top-3.5 inline-flex h-[30px] items-center gap-2 rounded-pill bg-black/55 px-3 text-xs font-extrabold tracking-[0.06em]">
+      <video ref={videoRef} autoPlay muted playsInline className="absolute inset-0 size-full object-contain" />
+
+      {video !== "live" ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+          {video === "loading" ? (
+            <>
+              <span className="size-12 animate-spin rounded-full border-4 border-fixed-white/20 border-t-fixed-white" aria-hidden />
+              <p className="text-lg font-semibold text-fixed-white/80">Beeld van {info.label.toLowerCase()} laden…</p>
+            </>
+          ) : (
+            <>
+              <p className="text-2xl font-extrabold">Geen beeld beschikbaar</p>
+              <p className="max-w-sm text-base text-fixed-white/75">Probeer een andere camera of kijk in de Google Home-app.</p>
+            </>
+          )}
+        </div>
+      ) : null}
+
+      <header className="absolute inset-x-0 top-0 flex items-center gap-[18px] bg-gradient-to-b from-[rgba(10,12,18,.78)] to-transparent px-7 pb-16 pt-7">
+        <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-fixed-white/[0.18]">
+          <CameraGlyph className="size-[30px]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-4xl font-extrabold leading-tight tracking-[-0.02em]">{info.label}</h1>
+          <p className="mt-1 text-base font-semibold tabular-nums text-fixed-white/80">Live · sluit vanzelf over {viewLeft(camera.openedAt, now)}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Sluiten"
+          className="flex size-16 shrink-0 items-center justify-center rounded-full bg-fixed-white/20 text-fixed-white transition-colors hover:bg-fixed-white/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden className="size-7">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </header>
+
+      <div className="absolute inset-x-0 bottom-0 flex items-center gap-4 bg-gradient-to-t from-[rgba(10,12,18,.8)] to-transparent px-7 pb-7 pt-[72px]">
+        {video === "live" ? (
+          <span className="inline-flex h-8 shrink-0 items-center gap-2 rounded-pill bg-black/55 px-3.5 text-[13px] font-extrabold tracking-[0.06em]">
             <span className="doorbell-live size-2 rounded-full bg-[var(--doorbell-live)]" aria-hidden />
             LIVE
           </span>
-        )}
-        <button
-          type="button"
-          onClick={() => setFull((f) => !f)}
-          aria-label={full ? "Kleiner" : "Volledig scherm"}
-          className={cn(
-            "absolute flex items-center justify-center rounded-full bg-black/55 text-fixed-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-fixed-white",
-            full ? "bottom-7 right-7 size-16" : "bottom-3 right-3 size-11",
-          )}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={full ? "size-7" : "size-5"}>
-            {full ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
-          </svg>
-        </button>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col justify-end gap-3 px-3 pb-3 pt-4">
-        <div className="flex items-center gap-2.5 pl-1">
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="text-[22px] font-extrabold leading-tight">{info.label}</span>
-            <span className="text-[12.5px] font-semibold tabular-nums text-fixed-white/70">Weer en eten terug over {left}</span>
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-11 shrink-0 rounded-pill bg-fixed-white/[0.18] px-4 text-sm font-bold text-fixed-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixed-white"
-          >
-            Sluiten
-          </button>
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <CameraLane selected={camera.id} onPick={onPick} large />
         </div>
-        <CameraLane selected={camera.id} onPick={onPick} />
       </div>
-    </section>
+    </section>,
+    document.body,
   );
 }

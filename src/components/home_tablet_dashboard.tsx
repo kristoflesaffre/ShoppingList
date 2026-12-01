@@ -715,7 +715,7 @@ export function HomeTabletDashboard({
   const morning = moment === "ochtend";
   useSunset(moment === "avond" && active);
   const zoom = useDashboardZoom(active);
-  // Camera's (canvas «Camera's op het dashboard» C): overdag een lage rij onderaan links; open vult de linkerkolom.
+  // Camera's (canvas «Camera's op het dashboard» C): overdag een lage rij onderaan links; een tik = volledig scherm.
   const [camera, setCamera] = React.useState<OpenCamera | null>(null);
   const showCameras = moment !== "avond";
   const cameraOpen = showCameras && camera !== null && active;
@@ -728,8 +728,6 @@ export function HomeTabletDashboard({
   const leftRef = React.useRef<HTMLDivElement>(null);
   const [topRowHeight, setTopRowHeight] = React.useState<number | null>(null);
   React.useEffect(() => {
-    // Met een open camera is er geen bovenste rij: de post-its houden hun laatste hoogte.
-    if (cameraOpen) return;
     const row = leftRef.current?.firstElementChild as HTMLElement | null;
     if (!row || typeof ResizeObserver === "undefined") return;
     // Meetlat van 100px in het raster: is het raster verkleind (`zoom`), dan geven browsers de hoogte soms mét en
@@ -750,7 +748,7 @@ export function HomeTabletDashboard({
       ro.disconnect();
       ruler.remove();
     };
-  }, [moment, zoom, cameraOpen]);
+  }, [moment, zoom]);
   // Min. 650px hoog, zodat posters en lichtpaneel niet geplet worden (posters ±130px, zie POSTER_LIMIT). Is het
   // scherm daarvoor te laag, dan wordt het hele raster kleiner (`useDashboardZoom`) i.p.v. onderaan weg te vallen.
   const frame = (
@@ -759,9 +757,7 @@ export function HomeTabletDashboard({
   return (
     <div className="flex h-[var(--dash-h)] gap-3.5 pt-5" style={frame}>
       <div ref={leftRef} className="flex w-[min(497px,46%)] shrink-0 flex-col gap-3.5">
-        {cameraOpen && camera ? (
-          <DashboardCameraLive camera={camera} onPick={openCamera} onClose={closeCamera} />
-        ) : moment === "avond" ? (
+        {moment === "avond" ? (
           <EveningLeft weather={weather} todayMeal={todayMeal} tomorrowMeal={tomorrowMeal} />
         ) : (
           <>
@@ -784,6 +780,7 @@ export function HomeTabletDashboard({
         <DashboardTodoPanel height={topRowHeight} />
         <AgendaColumn />
       </div>
+      {cameraOpen && camera ? <DashboardCameraLive camera={camera} onPick={openCamera} onClose={closeCamera} /> : null}
       {testMoment ? <MomentTestBar value={testMoment} onChange={setTestMoment} /> : null}
     </div>
   );
