@@ -638,7 +638,37 @@ function MomentTestBar({ value, onChange }: { value: DashboardMoment; onChange: 
 /** Rij met posters: vaste hoogte (posterhoogte + label en marges), zodat de filmtegel en de tegel ernaast
  *  (weer/eten morgen) even hoog zijn en de posters die hoogte vullen. */
 const POSTER_ROW = "h-[calc(var(--poster-h)+62px)] shrink-0";
-const POSTER_LIMIT = { "--poster-h": "calc((max(650px, 100dvh - 196px) - 263px) / 2 - 62px)" } as React.CSSProperties;
+const POSTER_LIMIT = { "--poster-h": "calc((var(--dash-h) - 263px) / 2 - 62px)" } as React.CSSProperties;
+
+/** Ruimte boven en onder het raster: kop met klok en begroeting, plus de tabbalk. */
+const DASH_RESERVE = 196;
+/** Lager wordt het raster niet: posters en lichtpaneel zouden geplet worden. */
+const DASH_MIN = 650;
+
+/**
+ * Past het raster (min. 650px) niet in de schermhoogte, dan wordt het als geheel kleiner met CSS `zoom`:
+ * dezelfde opbouw, alleen kleiner (zoals de Kalender). Bv. een tablet van 1920 × 1080 (1280 × 720 in CSS):
+ * 720 − 196 = 524px vrij → zoom 0,806. Groter scherm: zoom 1 en het raster rekt mee met de hoogte.
+ */
+function useDashboardZoom(active: boolean): number {
+  const [zoom, setZoom] = React.useState(1);
+  React.useLayoutEffect(() => {
+    if (!active) return;
+    const update = () => {
+      const free = window.innerHeight - DASH_RESERVE;
+      const next = free >= DASH_MIN ? 1 : Math.max(0.6, Math.floor((free / DASH_MIN) * 1000) / 1000);
+      setZoom((z) => (Math.abs(z - next) < 0.002 ? z : next));
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, [active]);
+  return zoom;
+}
 
 /** Avond: series i.p.v. het weer van vandaag, watchlist i.p.v. het eten van vandaag (met terugval). */
 function EveningLeft({ weather, todayMeal, tomorrowMeal }: { weather: Weather | null; todayMeal: DashboardMeal | null; tomorrowMeal: DashboardMeal | null }) {
@@ -683,20 +713,38 @@ export function HomeTabletDashboard({
   const { moment, testMoment, setTestMoment } = useDashboardMoment();
   const morning = moment === "ochtend";
   useSunset(moment === "avond" && active);
+  const zoom = useDashboardZoom(active);
   // Hoogte van de bovenste rij links: het takenpaneel rechts krijgt precies die hoogte (het grid loopt door).
   const leftRef = React.useRef<HTMLDivElement>(null);
   const [topRowHeight, setTopRowHeight] = React.useState<number | null>(null);
   React.useEffect(() => {
     const row = leftRef.current?.firstElementChild as HTMLElement | null;
     if (!row || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setTopRowHeight(Math.round(row.getBoundingClientRect().height)));
+    // Meetlat van 100px in het raster: is het raster verkleind (`zoom`), dan geven browsers de hoogte soms mét en
+    // soms zonder de zoom terug. Gedeeld door de meetlat is het altijd de hoogte in rasterpixels.
+    const ruler = document.createElement("span");
+    ruler.setAttribute("aria-hidden", "true");
+    ruler.style.cssText = "position:absolute;width:1px;height:100px;visibility:hidden;pointer-events:none";
+    row.parentElement?.appendChild(ruler);
+    const measure = () => {
+      const unit = ruler.getBoundingClientRect().height / 100 || 1;
+      setTopRowHeight(Math.round(row.getBoundingClientRect().height / unit));
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(row);
-    return () => ro.disconnect();
-  }, [moment]);
-  // Min. 650px hoog: op een laag scherm scrolt de pagina i.p.v. posters en lichtpaneel te pletten
-  // (posters blijven ±130px hoog, zie POSTER_LIMIT).
+    measure();
+    return () => {
+      ro.disconnect();
+      ruler.remove();
+    };
+  }, [moment, zoom]);
+  // Min. 650px hoog, zodat posters en lichtpaneel niet geplet worden (posters ±130px, zie POSTER_LIMIT). Is het
+  // scherm daarvoor te laag, dan wordt het hele raster kleiner (`useDashboardZoom`) i.p.v. onderaan weg te vallen.
+  const frame = (
+    zoom < 1 ? { zoom, "--dash-h": `${DASH_MIN}px` } : { "--dash-h": `max(${DASH_MIN}px, calc(100dvh - ${DASH_RESERVE}px))` }
+  ) as unknown as React.CSSProperties;
   return (
-    <div className="flex h-[max(650px,calc(100dvh-196px))] gap-3.5 pt-5">
+    <div className="flex h-[var(--dash-h)] gap-3.5 pt-5" style={frame}>
       <div ref={leftRef} className="flex w-[min(497px,46%)] shrink-0 flex-col gap-3.5">
         {moment === "avond" ? (
           <EveningLeft weather={weather} todayMeal={todayMeal} tomorrowMeal={tomorrowMeal} />
