@@ -1,5 +1,5 @@
 /**
- * Camera's op het dashboard (Pi-bridge ≥ 1.41.0): de Nest-camera's in Home Assistant die een tablet op aanvraag live
+ * Camera's op het dashboard (Pi-bridge ≥ 1.41.0): de camera's in Home Assistant (Nest, en de SONOFF CAM-PT2 via ONVIF) die een tablet op aanvraag live
  * kan tonen (canvas «Camera's op het dashboard», C · Derde rij links). `id` is de object-id van `camera.<id>`; de
  * server laat enkel deze toe, de Pi enkel bestaande camera-entiteiten.
  */
@@ -11,6 +11,7 @@ export const HOME_CAMERAS: readonly HomeCamera[] = [
   { id: "achtertuin_camera_puddy", label: "Puddy" },
   { id: "woonkamer_woonkamer", label: "Woonkamer" },
   { id: "kinderkamer_kinderkamer", label: "Kinderkamer" },
+  { id: "cam_pt2_mainstream", label: "Draaicamera" },
 ];
 
 /** Zo lang blijft een camera open op het dashboard; daarna komen weer en eten vanzelf terug. */

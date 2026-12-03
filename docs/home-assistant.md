@@ -10,6 +10,9 @@
   `doorbell-offer:<slot>:<sessie>:<camera>:<SDP>`. De gewone wachtrij van de Pi (elke 2–3 s) ziet die opdracht en opent
   de snelle lus (elke 0,5 s) voor 200 s; daarna sluit de Pi de stromen. De server laat enkel camera's uit
   `HOME_CAMERAS` toe, de Pi enkel bestaande `camera.*`-entiteiten. Zonder camera blijft het de deurbel na een belbeurt.
+- **SONOFF CAM-PT2 («Draaicamera»):** via de ONVIF-integratie (192.168.132.135, poort 80, gebruiker `sonoff`) als
+  `camera.cam_pt2_mainstream`; WebRTC loopt via go2rtc. Weigert de camera een juist wachtwoord (RTSP 401 / ONVIF
+  NotAuthorized), stel dan in eWeLink een nieuw RTSP-wachtwoord in: pas dan komt het echt op de camera.
 - **Geen nieuwe rechten:** dezelfde antwoordvakjes als de deurbel.
 
 ## Er wordt aangebeld → live beeld op de tablets, bridge 1.40.0 (2026-11-30)

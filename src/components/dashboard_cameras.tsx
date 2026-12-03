@@ -67,6 +67,16 @@ const LOOK: Record<string, { ring: string; icon: React.ReactNode }> = {
     ring: "linear-gradient(135deg,#9d86ef,#6a4fd1)",
     icon: <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />,
   },
+  cam_pt2_mainstream: {
+    ring: "linear-gradient(135deg,#6fb6ff,#2f6fd6)",
+    icon: (
+      <>
+        <circle cx="12" cy="10" r="6" />
+        <circle cx="12" cy="10" r="2" />
+        <path d="M8 20h8M12 16v4" />
+      </>
+    ),
+  },
 };
 
 /** Volledig scherm: grote knoppen onderaan om van camera te wisselen (horizontaal scrollbaar). */
