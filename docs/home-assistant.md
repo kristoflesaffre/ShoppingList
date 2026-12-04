@@ -1,5 +1,16 @@
 # Home Assistant on the Raspberry Pi
 
+## Draaicamera draaien met een veeg, bridge 1.43.0 (2026-12-04)
+
+- **Tablet:** op het live beeld van een camera met `ptz: true` in `HOME_CAMERAS` (enkel de CAM-PT2) draait één veeg de
+  camera één stap, zoals je het beeld meesleept: naar links vegen → camera draait naar rechts, omhoog vegen → kantelt
+  naar beneden (`swipeMove`, minstens 48 px). Een pijl in het midden toont de richting; de ondertitel zegt
+  «veeg om te draaien».
+- **Weg:** `POST /api/camera/move` `{camera, direction}` → opdracht `camera-move:<camera>:<left|right|up|down>` (vervalt
+  na 5 s). De snelle cameralus van de Pi (open zolang een tablet kijkt) roept `onvif.ptz` aan met RelativeMove,
+  afstand 0,12, snelheid 0,6 (zonder snelheid weigert de CAM-PT2). De gewone wachtrij laat deze opdrachten liggen.
+- **Installer:** `outputs/cinema-bridge-1.43.0-install.txt` (verwacht 1.42.0).
+
 ## Draaicamera bleef op «beeld laden», bridge 1.42.0 (2026-12-04)
 
 - **Oorzaak:** de SONOFF CAM-PT2 loopt via go2rtc. go2rtc antwoordt zonder adressen in de SDP en stuurt zijn

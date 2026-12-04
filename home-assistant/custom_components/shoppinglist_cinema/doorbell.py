@@ -16,6 +16,9 @@ fast loop for CAMERA_WINDOW s. Nothing streams until a tablet asks; the sessions
 Local cameras (1.42.0, the SONOFF CAM-PT2 through ONVIF + go2rtc): go2rtc answers without addresses in the SDP and
 sends its ICE candidates afterwards. The bridge collects them for a moment and puts them into the answer
 (`with_candidates`), so the tablet can reach the Pi on the home network. Nest answers already carry their own.
+
+Turning a camera (1.43.0): a swipe on the live screen becomes `camera-move:<camera object id>:<left|right|up|down>`. The
+same fast loop picks it up and calls `onvif.ptz` with one small RelativeMove step (CAM-PT2).
 """
 import base64
 import binascii
@@ -33,6 +36,11 @@ DOORBELL_POLL = 0.5
 DOORBELL_SLOTS = 4
 ANSWER_TTL_MS = 60_000
 OFFER_PREFIX = 'doorbell-offer:'
+MOVE_PREFIX = 'camera-move:'
+# One swipe = one step; the CAM-PT2 refuses a RelativeMove without a speed.
+PTZ_STEP = 0.12
+PTZ_SPEED = 0.6
+_MOVES = {'left': ('pan', 'LEFT'), 'right': ('pan', 'RIGHT'), 'up': ('tilt', 'UP'), 'down': ('tilt', 'DOWN')}
 MAX_OFFER_BYTES = 24_000
 _SESSION = re.compile(r'^[A-Za-z0-9-]{8,64}$')
 _CAMERA = re.compile(r'^[a-z0-9_]{1,64}$')
@@ -82,6 +90,22 @@ def parse_offer(action):
     if not sdp.startswith('v=0') or len(sdp) > MAX_OFFER_BYTES:
         return None
     return slot, parts[1], parts[2], sdp
+
+
+def is_camera_command(action):
+    """Offers and moves: both belong to the fast camera loop, never to the ordinary queue."""
+    return isinstance(action, str) and (action.startswith(OFFER_PREFIX) or action.startswith(MOVE_PREFIX))
+
+
+def parse_move(action):
+    """(camera entity id, onvif.ptz data) for `camera-move:<camera>:<direction>`, else None."""
+    if not isinstance(action, str) or not action.startswith(MOVE_PREFIX):
+        return None
+    parts = action[len(MOVE_PREFIX):].split(':')
+    if len(parts) != 2 or not _CAMERA.match(parts[0]) or parts[1] not in _MOVES:
+        return None
+    axis, direction = _MOVES[parts[1]]
+    return f'camera.{parts[0]}', {axis: direction, 'move_mode': 'RelativeMove', 'distance': PTZ_STEP, 'speed': PTZ_SPEED}
 
 
 def candidate_from(message):

@@ -3,7 +3,8 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
-import { CAMERA_VIEW_MS, HOME_CAMERAS, homeCamera, viewLeft } from "@/lib/cameras";
+import { db } from "@/lib/db";
+import { CAMERA_VIEW_MS, HOME_CAMERAS, homeCamera, swipeMove, viewLeft, type CameraMove } from "@/lib/cameras";
 import { useCameraStream } from "@/components/use_camera_stream";
 import { wakeScreen } from "@/components/doorbell_overlay";
 
@@ -12,7 +13,11 @@ import { wakeScreen } from "@/components/doorbell_overlay";
  * (https://claude.ai/artifact/Br6d1SfDvhcqB2xnVGahjA): onderaan de linkerkolom een lage rij met de camera's in de
  * stijl Rij 5 · Rondjes (horizontaal scrollbaar). Een tik opent het live beeld meteen over het hele scherm (zoals het deurbelscherm), met
  * dezelfde rij onderaan om te wisselen; na 3 min of met ✕ sluit het. Pas op aanvraag, nooit vooraf (bridge ≥ 1.41.0).
+ * Een draaibare camera (CAM-PT2, bridge ≥ 1.43.0) draait een stap per veeg over het beeld, zoals je het beeld meesleept.
  */
+
+/** Pijl in het midden: de richting waarin de camera net draait. */
+const NUDGE_ROTATION: Record<CameraMove, number> = { right: 0, down: 90, left: 180, up: 270 };
 
 export type OpenCamera = { id: string; openedAt: number };
 
@@ -158,6 +163,24 @@ export function DashboardCameraLive({ camera, onPick, onClose }: { camera: OpenC
   const info = homeCamera(camera.id);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const video = useCameraStream(true, videoRef, camera.id);
+  const { user } = db.useAuth();
+  const token = (user as { refresh_token?: string } | null | undefined)?.refresh_token ?? null;
+  const swipeStart = React.useRef<{ id: number; x: number; y: number } | null>(null);
+  const [nudge, setNudge] = React.useState<{ move: CameraMove; n: number } | null>(null);
+  React.useEffect(() => {
+    if (!nudge) return;
+    const t = window.setTimeout(() => setNudge(null), 700);
+    return () => window.clearTimeout(t);
+  }, [nudge]);
+  const turn = (move: CameraMove) => {
+    setNudge((prev) => ({ move, n: (prev?.n ?? 0) + 1 }));
+    if (!token) return;
+    void fetch("/api/camera/move", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ camera: camera.id, direction: move }),
+    }).catch(() => undefined);
+  };
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000);
@@ -188,8 +211,40 @@ export function DashboardCameraLive({ camera, onPick, onClose }: { camera: OpenC
     >
       <video ref={videoRef} autoPlay muted playsInline className="absolute inset-0 size-full object-contain" />
 
+      {info.ptz ? (
+        <div
+          aria-hidden
+          className="absolute inset-0 touch-none select-none"
+          onPointerDown={(e) => {
+            swipeStart.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+          }}
+          onPointerUp={(e) => {
+            const start = swipeStart.current;
+            swipeStart.current = null;
+            if (!start || start.id !== e.pointerId) return;
+            const move = swipeMove(e.clientX - start.x, e.clientY - start.y);
+            if (move) turn(move);
+          }}
+          onPointerCancel={() => {
+            swipeStart.current = null;
+          }}
+        />
+      ) : null}
+
+      {nudge ? (
+        <span
+          key={nudge.n}
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 top-1/2 flex size-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-fixed-white motion-safe:animate-[pulse_0.7s_ease-out_1]"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" className="size-10" style={{ transform: `rotate(${NUDGE_ROTATION[nudge.move]}deg)` }}>
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
+        </span>
+      ) : null}
+
       {video !== "live" ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
           {video === "loading" ? (
             <>
               <span className="size-12 animate-spin rounded-full border-4 border-fixed-white/20 border-t-fixed-white" aria-hidden />
@@ -210,7 +265,7 @@ export function DashboardCameraLive({ camera, onPick, onClose }: { camera: OpenC
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="text-4xl font-extrabold leading-tight tracking-[-0.02em]">{info.label}</h1>
-          <p className="mt-1 text-base font-semibold tabular-nums text-fixed-white/80">Live · sluit vanzelf over {viewLeft(camera.openedAt, now)}</p>
+          <p className="mt-1 text-base font-semibold tabular-nums text-fixed-white/80">Live{info.ptz ? " · veeg om te draaien" : ""} · sluit vanzelf over {viewLeft(camera.openedAt, now)}</p>
         </div>
         <button
           type="button"

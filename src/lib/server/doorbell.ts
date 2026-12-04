@@ -3,7 +3,7 @@ import { getInstantAdminDb } from "./instant-admin";
 import { companionId } from "./cinema-companion";
 import { ownerBridge } from "./projector-relay";
 import { DOORBELL_SHOW_MS, DOORBELL_SLOTS, parseDoorbell } from "../doorbell";
-import { homeCamera } from "../cameras";
+import { CAMERA_MOVES, homeCamera, type CameraMove } from "../cameras";
 
 /**
  * «Er wordt aangebeld»: de videohanddruk voor één tablet (Pi-bridge ≥ 1.40.0, `doorbell.py`).
@@ -65,4 +65,27 @@ export async function doorbellAnswer(owner: string, offer: string, camera?: stri
     throw new Error("camera-unavailable");
   }
   throw new Error("answer-timeout");
+}
+
+const MOVE_TTL_MS = 5_000;
+
+/**
+ * Een veeg op het live beeld van een draaibare camera (bridge ≥ 1.43.0): opdracht `camera-move:<camera>:<richting>`.
+ * De snelle lus van de Pi (open zolang een tablet kijkt) roept `onvif.ptz` aan; een oude veeg vervalt na 5 s.
+ */
+export async function cameraMove(owner: string, camera: unknown, direction: unknown): Promise<void> {
+  const info = homeCamera(camera);
+  if (!info?.ptz) throw new Error("unknown-camera");
+  if (!CAMERA_MOVES.includes(direction as CameraMove)) throw new Error("invalid-move");
+  const db = database();
+  const bridge = await ownerBridge(owner);
+  if (!bridge?.enabled) throw new Error("bridge-unavailable");
+  const now = Date.now();
+  await db.transact(db.tx.projectorCommands[randomUUID()].create({
+    bridgeId: bridge.id,
+    action: `camera-move:${info.id}:${direction}`,
+    createdAt: now,
+    expiresAt: now + MOVE_TTL_MS,
+    state: "pending",
+  }));
 }

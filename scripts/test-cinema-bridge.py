@@ -1040,6 +1040,15 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cinema.answer_from(WebRTCError()), ('error', 'webrtc_offer_failed'))
         self.assertIsNone(cinema.answer_from(types.SimpleNamespace(candidate='a=candidate')))
 
+    def test_swipe_moves_parse(self):
+        self.assertEqual(cinema.parse_move('camera-move:cam_pt2_mainstream:left'), ('camera.cam_pt2_mainstream', {'pan': 'LEFT', 'move_mode': 'RelativeMove', 'distance': 0.12, 'speed': 0.6}))
+        self.assertEqual(cinema.parse_move('camera-move:cam_pt2_mainstream:up')[1]['tilt'], 'UP')
+        for bad in ('camera-move:cam_pt2_mainstream:spin', 'camera-move:Cam.PT2:left', 'camera-move:a:b:left', 'doorbell-offer:0:x:y', None):
+            self.assertIsNone(cinema.parse_move(bad))
+        self.assertTrue(cinema.is_camera_command('camera-move:cam_pt2_mainstream:left'))
+        self.assertTrue(cinema.is_camera_command('doorbell-offer:0:abcdef12:x'))
+        self.assertFalse(cinema.is_camera_command('cinema'))
+
     def test_go2rtc_candidates_join_the_answer(self):
         Init = types.SimpleNamespace
         host = cinema.candidate_from(Init(candidate=Init(candidate='candidate:1 1 udp 2130706431 192.168.132.211 8555 typ host', sdp_mid='0', sdp_m_line_index=0)))

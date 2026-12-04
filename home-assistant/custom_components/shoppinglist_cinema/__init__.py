@@ -18,7 +18,7 @@ from .presence import PRESENCE_EVERY, PRESENCE_ROOMS, presence_payload, presence
 from .commute import COMMUTE_EVENT, commute_payload, commute_record
 from .doorbell import (
     ANSWER_TTL_MS, CAMERA_WINDOW, CANDIDATE_QUIET, CANDIDATE_WAIT, DOORBELL_CAMERA, DOORBELL_CHIME, DOORBELL_POLL, DOORBELL_WINDOW, OFFER_PREFIX, answer_from, answer_record,
-    candidate_from, doorbell_payload, doorbell_record, is_ring, parse_offer, with_candidates,
+    candidate_from, doorbell_payload, doorbell_record, is_camera_command, is_ring, parse_move, parse_offer, with_candidates,
 )
 from .companion import Telemetry, parse_media_session, parse_probe_metadata
 from .control_dex import DEX_BASE64, DEX_SHA256
@@ -57,7 +57,7 @@ CONTROL_DEX = '/data/local/tmp/shoppinglist-cinema-control-v2.dex'
 SEEK_BACK = {'seek-back:60': 60000, 'seek-back:120': 120000, 'seek-back:300': 300000}
 STREMIO = 'com.stremio.one'
 PLAYBACK_POLL = 2
-BRIDGE_VERSION = '1.42.0'
+BRIDGE_VERSION = '1.43.0'
 # «Sfeer op tv» + «Ook rond de tv» without the Mac (ambience.py): the Pi drives the Samsung's YouTube and opens the
 # projector app «ShoppingList Sfeer», which shows its built-in page and follows the TV's YouTube itself.
 AMBIENCE_ACTIONS = ('ambience-show', 'ambience-hide', 'tv-pause', 'tv-resume')
@@ -858,9 +858,9 @@ async def async_setup(hass, config):
                 rows = response.get('projectorBridges', [])
                 # Doorbell and camera video offers (doorbell.py) have their own fast loop; never block the queue here.
                 # A camera asked for from the dashboard opens that loop (after a ring it is already open).
-                if rows and rows[0].get('enabled') and any(str(row.get('action', '')).startswith(OFFER_PREFIX) and row['expiresAt'] > time.time() * 1000 for row in response.get('projectorCommands', [])):
+                if rows and rows[0].get('enabled') and any(is_camera_command(row.get('action')) and row['expiresAt'] > time.time() * 1000 for row in response.get('projectorCommands', [])):
                     open_offers(CAMERA_WINDOW)
-                commands = sorted((row for row in response.get('projectorCommands', []) if row['expiresAt'] > time.time() * 1000 and not str(row.get('action', '')).startswith(OFFER_PREFIX)), key=lambda row: row['createdAt'])
+                commands = sorted((row for row in response.get('projectorCommands', []) if row['expiresAt'] > time.time() * 1000 and not is_camera_command(row.get('action'))), key=lambda row: row['createdAt'])
                 if rows and rows[0].get('enabled') and commands:
                     command = commands[0]
                     valid = command['expiresAt'] > time.time() * 1000 and command['createdAt'] <= time.time() * 1000
@@ -1297,6 +1297,19 @@ async def async_setup(hass, config):
             await update('cinemaCompanionData', companion_id(record), {'ownerId': owner, 'key': record, 'expiresAt': int(time.time() * 1000) + ANSWER_TTL_MS, 'payload': payload})
         await update('projectorCommands', command['id'], {'state': 'failed' if error else 'sent', 'error': error})
 
+    async def move_camera(command):
+        entity_id, data = parse_move(command.get('action'))
+        await update('projectorCommands', command['id'], {'state': 'claimed'})
+        error = ''
+        try:
+            if camera_entity(entity_id) is None:
+                raise RuntimeError('camera-missing')
+            await hass.services.async_call('onvif', 'ptz', {'entity_id': entity_id, **data}, blocking=True)
+        except Exception as failure:
+            error = str(failure)[:80] if isinstance(failure, RuntimeError) else 'ptz-failed'
+            _LOGGER.warning('Camera %s not turned: %s', entity_id, repr(failure)[:200])
+        await update('projectorCommands', command['id'], {'state': 'failed' if error else 'sent', 'error': error})
+
     async def offer_loop(owner):
         seen = set()
         try:
@@ -1305,9 +1318,14 @@ async def async_setup(hass, config):
                     response = await database('query', {'query': {'projectorCommands': {'$': {'where': {'bridgeId': bridge, 'state': 'pending'}, 'order': {'createdAt': 'desc'}, 'limit': 20}}}})
                     now = time.time() * 1000
                     for command in sorted(response.get('projectorCommands', []), key=lambda row: row['createdAt']):
-                        if str(command.get('action', '')).startswith(OFFER_PREFIX) and command['expiresAt'] > now and command['id'] not in seen:
+                        if command['expiresAt'] <= now or command['id'] in seen:
+                            continue
+                        if str(command.get('action', '')).startswith(OFFER_PREFIX):
                             seen.add(command['id'])
                             hass.async_create_task(answer_offer(owner, command))
+                        elif parse_move(command.get('action')):
+                            seen.add(command['id'])
+                            hass.async_create_task(move_camera(command))
                 except asyncio.CancelledError:
                     raise
                 except Exception as failure:
