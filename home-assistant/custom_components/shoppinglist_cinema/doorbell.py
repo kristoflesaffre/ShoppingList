@@ -12,6 +12,10 @@ answer and writes it to cinemaCompanionData «{owner}:doorbell-answer:<slot>».
 Cameras on demand (1.41.0, the camera row on the tablet dashboard): the same command with a camera,
 `doorbell-offer:<slot>:<session>:<camera object id>:<offer SDP>`. The ordinary queue loop notices it and opens the same
 fast loop for CAMERA_WINDOW s. Nothing streams until a tablet asks; the sessions are closed when the loop ends.
+
+Local cameras (1.42.0, the SONOFF CAM-PT2 through ONVIF + go2rtc): go2rtc answers without addresses in the SDP and
+sends its ICE candidates afterwards. The bridge collects them for a moment and puts them into the answer
+(`with_candidates`), so the tablet can reach the Pi on the home network. Nest answers already carry their own.
 """
 import base64
 import binascii
@@ -20,6 +24,9 @@ import re
 DOORBELL_CHIME = 'event.voordeur_voordeur_chime'
 DOORBELL_CAMERA = 'camera.voordeur_voordeur'
 DOORBELL_WINDOW = 120
+# How long the bridge waits for go2rtc's ICE candidates after an answer without any (Nest answers carry them).
+CANDIDATE_WAIT = 1.5
+CANDIDATE_QUIET = 0.3
 # A tablet watches a camera at most 3 min; a little margin before the sessions are closed.
 CAMERA_WINDOW = 200
 DOORBELL_POLL = 0.5
@@ -75,6 +82,61 @@ def parse_offer(action):
     if not sdp.startswith('v=0') or len(sdp) > MAX_OFFER_BYTES:
         return None
     return slot, parts[1], parts[2], sdp
+
+
+def candidate_from(message):
+    """(`a=candidate:…` line, m-line index or None, mid or None) for an ICE candidate message, else None."""
+    if getattr(message, 'answer', None) is not None:
+        return None
+    raw = getattr(message, 'candidate', None)
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        line, mid, index = raw, None, None
+    else:
+        line = getattr(raw, 'candidate', None)
+        mid = getattr(raw, 'sdp_mid', None)
+        index = getattr(raw, 'sdp_m_line_index', None)
+    if not isinstance(line, str):
+        return None
+    line = line.strip()
+    if line.startswith('a='):
+        line = line[2:]
+    if not line.startswith('candidate:') or len(line) > 300 or '\n' in line or '\r' in line:
+        return None
+    return 'a=' + line, index if isinstance(index, int) else None, mid if isinstance(mid, str) else None
+
+
+def with_candidates(sdp, candidates):
+    """The answer SDP with the collected candidates in their media sections (the first one when unknown)."""
+    if not candidates or not isinstance(sdp, str):
+        return sdp
+    lines = sdp.replace('\r\n', '\n').rstrip('\n').split('\n')
+    starts = [i for i, line in enumerate(lines) if line.startswith('m=')]
+    if not starts:
+        return sdp
+    ends = starts[1:] + [len(lines)]
+    mids = []
+    for start, end in zip(starts, ends):
+        mid = next((line[6:] for line in lines[start:end] if line.startswith('a=mid:')), None)
+        mids.append(mid)
+    extra = [[] for _ in starts]
+    present = set(lines)
+    for line, index, mid in candidates:
+        if line in present:
+            continue
+        if index is not None and 0 <= index < len(starts):
+            section = index
+        elif mid is not None and mid in mids:
+            section = mids.index(mid)
+        else:
+            section = 0
+        extra[section].append(line)
+        present.add(line)
+    out = lines[:starts[0]]
+    for section, (start, end) in enumerate(zip(starts, ends)):
+        out += lines[start:end] + extra[section]
+    return '\r\n'.join(out) + '\r\n'
 
 
 def answer_from(message):

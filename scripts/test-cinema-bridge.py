@@ -1040,6 +1040,18 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cinema.answer_from(WebRTCError()), ('error', 'webrtc_offer_failed'))
         self.assertIsNone(cinema.answer_from(types.SimpleNamespace(candidate='a=candidate')))
 
+    def test_go2rtc_candidates_join_the_answer(self):
+        Init = types.SimpleNamespace
+        host = cinema.candidate_from(Init(candidate=Init(candidate='candidate:1 1 udp 2130706431 192.168.132.211 8555 typ host', sdp_mid='0', sdp_m_line_index=0)))
+        self.assertEqual(host, ('a=candidate:1 1 udp 2130706431 192.168.132.211 8555 typ host', 0, '0'))
+        video = cinema.candidate_from(Init(candidate=Init(candidate='a=candidate:2 1 tcp 1 192.168.132.211 8555 typ host', sdp_mid='1', sdp_m_line_index=None)))
+        self.assertIsNone(cinema.candidate_from(Init(answer='v=0')))
+        self.assertIsNone(cinema.candidate_from(Init(candidate=Init(candidate='bad\r\na=x', sdp_mid=None, sdp_m_line_index=None))))
+        answer = 'v=0\r\na=group:BUNDLE 0 1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\nm=video 9 UDP/TLS/RTP/SAVPF 100\r\na=mid:1\r\n'
+        out = cinema.with_candidates(answer, [host, video, host])
+        self.assertEqual(out, 'v=0\r\na=group:BUNDLE 0 1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\n' + host[0] + '\r\nm=video 9 UDP/TLS/RTP/SAVPF 100\r\na=mid:1\r\n' + video[0] + '\r\n')
+        self.assertEqual(cinema.with_candidates(answer, []), answer)
+
     async def test_ring_then_video_handshake(self):
         writes, created, background = [], [], []
         sdp = 'v=0\r\noffer\r\n'

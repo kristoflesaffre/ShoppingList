@@ -17,8 +17,8 @@ from .screen import CONTACT, ScreenGuard
 from .presence import PRESENCE_EVERY, PRESENCE_ROOMS, presence_payload, presence_record
 from .commute import COMMUTE_EVENT, commute_payload, commute_record
 from .doorbell import (
-    ANSWER_TTL_MS, CAMERA_WINDOW, DOORBELL_CAMERA, DOORBELL_CHIME, DOORBELL_POLL, DOORBELL_WINDOW, OFFER_PREFIX, answer_from, answer_record,
-    doorbell_payload, doorbell_record, is_ring, parse_offer,
+    ANSWER_TTL_MS, CAMERA_WINDOW, CANDIDATE_QUIET, CANDIDATE_WAIT, DOORBELL_CAMERA, DOORBELL_CHIME, DOORBELL_POLL, DOORBELL_WINDOW, OFFER_PREFIX, answer_from, answer_record,
+    candidate_from, doorbell_payload, doorbell_record, is_ring, parse_offer, with_candidates,
 )
 from .companion import Telemetry, parse_media_session, parse_probe_metadata
 from .control_dex import DEX_BASE64, DEX_SHA256
@@ -57,7 +57,7 @@ CONTROL_DEX = '/data/local/tmp/shoppinglist-cinema-control-v2.dex'
 SEEK_BACK = {'seek-back:60': 60000, 'seek-back:120': 120000, 'seek-back:300': 300000}
 STREMIO = 'com.stremio.one'
 PLAYBACK_POLL = 2
-BRIDGE_VERSION = '1.41.0'
+BRIDGE_VERSION = '1.42.0'
 # «Sfeer op tv» + «Ook rond de tv» without the Mac (ambience.py): the Pi drives the Samsung's YouTube and opens the
 # projector app «ShoppingList Sfeer», which shows its built-in page and follows the TV's YouTube itself.
 AMBIENCE_ACTIONS = ('ambience-show', 'ambience-hide', 'tv-pause', 'tv-resume')
@@ -1237,8 +1237,13 @@ async def async_setup(hass, config):
         if entity is None:
             raise RuntimeError('camera-missing')
         reply = asyncio.get_running_loop().create_future()
+        candidates = []
 
         def send(message):
+            candidate = candidate_from(message)
+            if candidate:
+                candidates.append(candidate)
+                return
             result = answer_from(message)
             if result and not reply.done():
                 reply.set_result(result)
@@ -1247,7 +1252,20 @@ async def async_setup(hass, config):
         kind, value = await asyncio.wait_for(reply, 12)
         if kind == 'error':
             raise RuntimeError(f'webrtc-{value}')
-        return value
+        if 'a=candidate:' in value:
+            return value
+        # go2rtc (local cameras) sends its addresses after the answer: wait until they stop coming.
+        waited, seen, quiet = 0.0, -1, 0.0
+        while waited < CANDIDATE_WAIT:
+            await asyncio.sleep(0.1)
+            waited += 0.1
+            if len(candidates) != seen:
+                seen, quiet = len(candidates), 0.0
+            else:
+                quiet += 0.1
+            if candidates and quiet >= CANDIDATE_QUIET:
+                break
+        return with_candidates(value, candidates)
 
     def close_webrtc():
         while webrtc_sessions:

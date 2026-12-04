@@ -1,5 +1,16 @@
 # Home Assistant on the Raspberry Pi
 
+## Draaicamera bleef op «beeld laden», bridge 1.42.0 (2026-12-04)
+
+- **Oorzaak:** de SONOFF CAM-PT2 loopt via go2rtc. go2rtc antwoordt zonder adressen in de SDP en stuurt zijn
+  ICE-kandidaten apart achteraf; de bridge gooide die weg (Nest heeft ze niet nodig). De tablet stuurt zelf ook geen
+  kandidaten mee, dus er kwam nooit een verbinding en de spinner bleef draaien.
+- **Oplossing:** `candidate_from` / `with_candidates` in `doorbell.py`: na een antwoord zonder `a=candidate` wacht de
+  bridge tot 1,5 s (tot 0,3 s stilte) op de kandidaten en zet ze in het antwoord. De tablet kan de Pi dan op het
+  thuisnetwerk bereiken. Nest-antwoorden blijven ongewijzigd.
+- **Installer:** `outputs/cinema-bridge-1.42.0-install.txt` (verwacht 1.41.0, maakt een kopie van `manifest.json`,
+  `__init__.py` en `doorbell.py`, controleert en herstart Home Assistant).
+
 ## Camera's op het dashboard → live beeld op aanvraag, bridge 1.41.0 (2026-12-01)
 
 - **Waar:** het tablet-dashboard (ochtend en middag) heeft onderaan links een lage rij «Camera's» (horizontaal
